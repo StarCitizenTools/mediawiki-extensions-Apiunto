@@ -22,6 +22,7 @@ class ActionHooks implements InfoActionHook {
 	/**
 	 * @inheritDoc
 	 */
+	#[\Override]
 	public function onInfoAction( $context, &$pageInfo ): void {
 		$properties = $this->pageProps->getProperties(
 			$context->getTitle(),

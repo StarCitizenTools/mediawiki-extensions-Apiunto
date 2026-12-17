@@ -19,6 +19,7 @@ class PurgeHooks implements ArticlePurgeHook {
 	/**
 	 * @inheritDoc
 	 */
+	#[\Override]
 	public function onArticlePurge( $wikiPage ): void {
 		$this->logger->debug( 'Running Purge Hook' );
 

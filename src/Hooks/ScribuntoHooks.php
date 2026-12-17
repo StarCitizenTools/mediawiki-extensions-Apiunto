@@ -15,6 +15,7 @@ class ScribuntoHooks implements ScribuntoExternalLibrariesHook {
 	/**
 	 * @inheritDoc
 	 */
+	#[\Override]
 	public function onScribuntoExternalLibraries( string $engine, array &$extraLibraries ) {
 		if ( $engine === 'lua' ) {
 			$extraLibraries['mw.ext.Apiunto'] = ApiuntoLuaLibrary::class;

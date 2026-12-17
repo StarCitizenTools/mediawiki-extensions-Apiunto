@@ -18,15 +18,16 @@ use Psr\Log\LoggerInterface;
 class ApiuntoLuaLibrary extends LibraryBase {
 
 	/** Page identifier like a ship name or comm-link id. */
-	public const IDENTIFIER = 'identifier';
+	public const string IDENTIFIER = 'identifier';
 
-	public const QUERY_PARAMS = 'query';
+	public const string QUERY_PARAMS = 'query';
 
 	private static array $requestCache = [];
 
 	/**
 	 * Registers the callable lua methods.
 	 */
+	#[\Override]
 	public function register(): array {
 		$lib = [
 			'fetch' => [ $this, 'getRaw' ],

@@ -17,11 +17,11 @@ use Wikimedia\ObjectCache\WANObjectCache;
  */
 class CacheInfoResolver {
 
-	public const STATUS_CACHED = 'cached';
-	public const STATUS_NOT_CACHED = 'not-cached';
-	public const STATUS_DISABLED = 'caching-disabled';
+	public const string STATUS_CACHED = 'cached';
+	public const string STATUS_NOT_CACHED = 'not-cached';
+	public const string STATUS_DISABLED = 'caching-disabled';
 
-	private const DEFAULT_CACHE_DURATION = 86400;
+	private const int DEFAULT_CACHE_DURATION = 86400;
 
 	public function __construct(
 		private readonly WANObjectCache $cache,
