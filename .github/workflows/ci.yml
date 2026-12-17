@@ -71,4 +71,6 @@ jobs:
           {"mw": "master", "php": "8.6", "coverage": "none", "experimental": true}
         ]
       extra-extensions: Scribunto
-      runner: ubuntu-24.04-arm
+      # x86-64, not arm: Scribunto's bundled standalone Lua binary is x86-64 only,
+      # and without it the tests that run Lua code are skipped.
+      runner: ubuntu-24.04
