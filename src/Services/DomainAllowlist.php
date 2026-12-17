@@ -18,6 +18,10 @@ use MediaWiki\Utils\UrlUtils;
  *
  * A non-empty list differs from core in three ways: hosts compare case-insensitively,
  * only http and https URLs pass, and a URL with no host is refused.
+ *
+ * Only host names are checked, not the addresses they resolve to, so this does not stop
+ * an allowed name that resolves to an internal address. Requests go through core's
+ * HttpRequestFactory, so $wgHTTPProxy applies, and an egress proxy is what stops that.
  */
 class DomainAllowlist {
 
