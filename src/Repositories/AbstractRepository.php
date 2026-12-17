@@ -13,6 +13,11 @@ use Wikimedia\ObjectCache\WANObjectCache;
 abstract class AbstractRepository {
 	public const PROP_KEY = 'apiuntocache';
 	private const DEFAULT_CACHE_DURATION = 86400;
+	/**
+	 * Seconds a response stays stored after its cacheDuration ends, so a failed
+	 * refresh can still fall back to it (see serveStale()).
+	 */
+	private const STALE_RETENTION = WANObjectCache::TTL_DAY;
 	private const MAX_REDIRECTS = 3;
 	private const DEFAULT_PORTS = [ 'http' => 80, 'https' => 443 ];
 
@@ -60,10 +65,21 @@ abstract class AbstractRepository {
 		}
 
 		$key = $this->makeCacheKey();
+		$ttl = $this->sourceConfig['cacheDuration'] ?? self::DEFAULT_CACHE_DURATION;
 		$value = $this->cache->getWithSetCallback(
 			$key,
-			$this->sourceConfig['cacheDuration'] ?? self::DEFAULT_CACHE_DURATION,
-			$callback
+			$ttl,
+			$callback,
+			// WANObjectCache otherwise stores a response for exactly $ttl, so it is gone by
+			// the time a refresh fails and serveStale() has nothing to serve. MediaWiki up
+			// to 1.47 extends storage with "staleTTL"; 1.48 removed it in favour of
+			// "lockTSE", which also lets one request refresh an expired response while
+			// concurrent ones get the stale copy instead of all hitting the upstream.
+			// Skipped for a TTL of 0 (indefinite), which 1.43 would cap at STALE_RETENTION.
+			$ttl > 0 ? [
+				'staleTTL' => self::STALE_RETENTION,
+				'lockTSE' => self::STALE_RETENTION,
+			] : []
 		);
 
 		wfDebugLog( 'Apiunto', sprintf(
@@ -80,7 +96,8 @@ abstract class AbstractRepository {
 
 	/**
 	 * Last resort when a fetch fails: hand back the response cached from a previous
-	 * run, if WANObjectCache still has one.
+	 * run, if WANObjectCache still has one. request() keeps responses stored for
+	 * STALE_RETENTION past their TTL so that it usually does.
 	 *
 	 * This runs for *any* failure, not just a thrown one. MWHttpRequest reports a
 	 * timeout, connection refusal, DNS failure, 429 or 5xx as a non-OK Status rather

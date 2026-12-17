@@ -88,10 +88,12 @@ Redirects are only followed to the same scheme, host and port as the source's
 Each response is cached for its source's `cacheDuration`. Purging a page (`action=purge`) clears the Apiunto responses cached for it, and a page's information page (`action=info`) shows the current cache status, URL, and time remaining.
 
 A failed fetch is never cached, so an upstream blip costs one request rather than a
-`cacheDuration` of errors. When a fetch fails and a previous response is still held
-in the cache, that stale response is served instead of an error — and is deliberately
-not written back, so the next request retries upstream rather than extending the stale
-window by another full `cacheDuration`.
+`cacheDuration` of errors. Responses stay in the cache for a day past their
+`cacheDuration`, so when a refresh fails in that time the expired response is served
+instead of an error. It is deliberately not written back, so the next request retries
+upstream rather than extending the stale window by another full `cacheDuration`.
+While one request refreshes an expired response, concurrent requests get the expired
+copy rather than all hitting the upstream.
 
 To purge the entire cache from the command line:
 

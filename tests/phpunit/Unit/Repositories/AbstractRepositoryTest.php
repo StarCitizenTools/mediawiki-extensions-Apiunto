@@ -20,6 +20,9 @@ use Wikimedia\ObjectCache\WANObjectCache;
  */
 class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 
+	/** cacheDuration, in seconds, of the source used by the stale-content tests. */
+	private const STALE_TEST_TTL = 10;
+
 	private function newCache(): WANObjectCache {
 		$cache = $this->createMock( WANObjectCache::class );
 		$cache->method( 'makeKey' )->willReturnCallback(
@@ -303,12 +306,41 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * Seeds a logically-stale but physically-retained value, so getWithSetCallback
-	 * runs the regeneration callback while the old value is still readable.
+	 * A repository with caching on, backed by a real cache on a mock clock so a test
+	 * can move past a response's cacheDuration.
+	 *
+	 * @param HttpRequestFactory $factory
+	 * @param float &$mockTime Set to the clock's starting time; advance it to move the clock.
 	 */
-	private function seedStale( WANObjectCache $cache, AbstractRepository $repo, float &$mockTime ): void {
-		$cache->set( $repo->makeCacheKey(), 'stale-but-served', 10, [ 'staleTTL' => 3600 ] );
-		$mockTime += 20;
+	private function newStaleRepo( HttpRequestFactory $factory, float &$mockTime ): RawRepository {
+		$mockTime = microtime( true );
+		$cache = $this->newRealCache();
+		$cache->setMockTime( $mockTime );
+
+		return $this->newRepo(
+			[ 'baseUrl' => 'https://api.example', 'cacheDuration' => self::STALE_TEST_TTL ],
+			[
+				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
+				ApiuntoLuaLibrary::QUERY_PARAMS => [],
+			],
+			$factory,
+			$cache,
+			true
+		);
+	}
+
+	/**
+	 * Caches a response through request() itself, then moves the clock past its
+	 * cacheDuration.
+	 *
+	 * Seeding through request() rather than a direct set() is the point. The fallback
+	 * only works if request() keeps a response stored after it expires; a set() with
+	 * retention of its own would pass even when request() let every response vanish
+	 * at expiry, which it did.
+	 */
+	private function seedAndExpire( RawRepository $repo, float &$mockTime ): void {
+		$this->assertSame( 'stale-but-served', $repo->getRaw(), 'the seeding fetch succeeds' );
+		$mockTime += self::STALE_TEST_TTL * 2;
 	}
 
 	/**
@@ -317,22 +349,19 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	 * ran for the very failures it exists to cover.
 	 */
 	public function testServesStaleWhenHttpFailsWithoutThrowing(): void {
-		$mockTime = microtime( true );
-		$cache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
-		$cache->setMockTime( $mockTime );
-
-		$repo = $this->newRepo(
-			[ 'baseUrl' => 'https://api.example' ],
-			[
-				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
-				ApiuntoLuaLibrary::QUERY_PARAMS => [],
-			],
-			$this->newRequestFactory( false, '' ),
-			$cache,
-			true
+		$urls = [];
+		$headers = [];
+		$mockTime = 0.0;
+		$repo = $this->newStaleRepo(
+			$this->newHopRequestFactory(
+				[ [ 'code' => 200, 'content' => 'stale-but-served' ], [ 'code' => 503 ] ],
+				$urls,
+				$headers
+			),
+			$mockTime
 		);
 
-		$this->seedStale( $cache, $repo, $mockTime );
+		$this->seedAndExpire( $repo, $mockTime );
 
 		$raw = null;
 		$this->expectPHPError(
@@ -343,6 +372,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		);
 
 		$this->assertSame( 'stale-but-served', $raw );
+		$this->assertCount( 2, $urls, 'the expired response is refetched before falling back' );
 	}
 
 	/**
@@ -351,32 +381,23 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	 * outage would become a long stale window.
 	 */
 	public function testStaleContentIsNotWrittenBackToCache(): void {
-		$mockTime = microtime( true );
-		$cache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
-		$cache->setMockTime( $mockTime );
-
-		$status = $this->createMock( \StatusValue::class );
-		$status->method( 'isOK' )->willReturn( false );
-		$req = $this->createMock( \MWHttpRequest::class );
-		$req->method( 'execute' )->willReturn( $status );
-
-		$factory = $this->createMock( HttpRequestFactory::class );
-		// Both calls must reach the network. Had the stale value been re-stored, the
-		// second would be a cache hit and never call create().
-		$factory->expects( $this->exactly( 2 ) )->method( 'create' )->willReturn( $req );
-
-		$repo = $this->newRepo(
-			[ 'baseUrl' => 'https://api.example' ],
-			[
-				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
-				ApiuntoLuaLibrary::QUERY_PARAMS => [],
-			],
-			$factory,
-			$cache,
-			true
+		$urls = [];
+		$headers = [];
+		$mockTime = 0.0;
+		$repo = $this->newStaleRepo(
+			$this->newHopRequestFactory(
+				[
+					[ 'code' => 200, 'content' => 'stale-but-served' ],
+					[ 'code' => 503 ],
+					[ 'code' => 503 ],
+				],
+				$urls,
+				$headers
+			),
+			$mockTime
 		);
 
-		$this->seedStale( $cache, $repo, $mockTime );
+		$this->seedAndExpire( $repo, $mockTime );
 
 		$results = [];
 		foreach ( [ 0, 1 ] as $_ ) {
@@ -389,6 +410,70 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		}
 
 		$this->assertSame( [ 'stale-but-served', 'stale-but-served' ], $results );
+		// Both failed requests must reach the network. Had the stale value been
+		// re-stored, the second would be a cache hit and never request anything.
+		$this->assertCount( 3, $urls );
+	}
+
+	/**
+	 * A thrown failure takes the same fallback as a non-OK Status.
+	 */
+	public function testReturnsStaleCachedValueWhenHttpFails(): void {
+		$ok = $this->createMock( \StatusValue::class );
+		$ok->method( 'isOK' )->willReturn( true );
+		$seed = $this->createMock( \MWHttpRequest::class );
+		$seed->method( 'execute' )->willReturn( $ok );
+		$seed->method( 'getStatus' )->willReturn( 200 );
+		$seed->method( 'getContent' )->willReturn( 'stale-but-served' );
+
+		$broken = $this->createMock( \MWHttpRequest::class );
+		$broken->method( 'execute' )->willThrowException( new \RuntimeException( 'network down' ) );
+
+		$factory = $this->createMock( HttpRequestFactory::class );
+		// The second create() is only reached from inside the regeneration callback, so
+		// requiring it proves the expired response was refetched, not served as fresh.
+		$factory->expects( $this->exactly( 2 ) )->method( 'create' )
+			->willReturnOnConsecutiveCalls( $seed, $broken );
+
+		$mockTime = 0.0;
+		$repo = $this->newStaleRepo( $factory, $mockTime );
+
+		$this->seedAndExpire( $repo, $mockTime );
+
+		// Both the catch block and the stale-serve path emit E_USER_WARNING via
+		// wfLogWarning(); the suite converts warnings to exceptions, so capture them.
+		$raw = null;
+		$this->expectPHPError(
+			E_USER_WARNING,
+			static function () use ( $repo, &$raw ) {
+				$raw = $repo->getRaw();
+			}
+		);
+
+		$this->assertSame( 'stale-but-served', $raw );
+	}
+
+	/**
+	 * Stale content stands in for a day past cacheDuration, not forever: after that
+	 * the response has left the cache and a failed fetch is reported as one.
+	 */
+	public function testDoesNotServeStaleOnceRetentionEnds(): void {
+		$urls = [];
+		$headers = [];
+		$mockTime = 0.0;
+		$repo = $this->newStaleRepo(
+			$this->newHopRequestFactory(
+				[ [ 'code' => 200, 'content' => 'stale-but-served' ], [ 'code' => 503 ] ],
+				$urls,
+				$headers
+			),
+			$mockTime
+		);
+
+		$this->assertSame( 'stale-but-served', $repo->getRaw() );
+		$mockTime += self::STALE_TEST_TTL + WANObjectCache::TTL_DAY + 1;
+
+		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
 	}
 
 	public function testRequestWithCacheDisabledHitsApiDirectly(): void {
@@ -434,53 +519,5 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		);
 
 		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
-	}
-
-	public function testReturnsStaleCachedValueWhenHttpFails(): void {
-		// Use mock time so we can drive logical staleness deterministically.
-		$mockTime = microtime( true );
-		$cache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
-		$cache->setMockTime( $mockTime );
-
-		// HTTP must throw so the regeneration callback fails and falls into the
-		// catch-block stale-serve path.
-		$req = $this->createMock( \MWHttpRequest::class );
-		$req->method( 'execute' )->willThrowException( new \RuntimeException( 'network down' ) );
-		$factory = $this->createMock( HttpRequestFactory::class );
-		// create() is ONLY reached from inside the regeneration callback. Requiring
-		// exactly one call proves getWithSetCallback() invoked the callback (logical
-		// staleness) rather than serving a fresh value directly.
-		$factory->expects( $this->once() )->method( 'create' )->willReturn( $req );
-
-		$repo = $this->newRepo(
-			[ 'baseUrl' => 'https://api.example' ],
-			[
-				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
-				ApiuntoLuaLibrary::QUERY_PARAMS => [],
-			],
-			$factory,
-			$cache,
-			true
-		);
-
-		// Seed with a short logical TTL but a long staleTTL: after advancing past
-		// the logical TTL the value is logically stale (so getWithSetCallback runs
-		// the callback to regenerate) yet physically retained (so the callback's
-		// own $this->cache->get() can still read it).
-		$cache->set( $repo->makeCacheKey(), 'stale-but-served', 10, [ 'staleTTL' => 3600 ] );
-		$mockTime += 20;
-
-		// The catch-block stale-serve path emits E_USER_WARNING via wfLogWarning();
-		// the suite converts warnings to exceptions, so capture it here. This also
-		// asserts that the catch branch was actually entered.
-		$raw = null;
-		$this->expectPHPError(
-			E_USER_WARNING,
-			static function () use ( $repo, &$raw ) {
-				$raw = $repo->getRaw();
-			}
-		);
-
-		$this->assertSame( 'stale-but-served', $raw );
 	}
 }
