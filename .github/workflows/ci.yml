@@ -60,7 +60,7 @@ jobs:
   test-php:
     needs: changes
     if: needs.changes.outputs.php == 'true'
-    uses: StarCitizenTools/mediawiki-ci-workflows/.github/workflows/test-php.yml@main
+    uses: StarCitizenTools/mediawiki-ci-workflows/.github/workflows/test-php.yml@alistair3149/test-php-system-lua
     with:
       project-type: extension
       project-name: Apiunto
@@ -72,3 +72,18 @@ jobs:
         ]
       extra-extensions: Scribunto
       runner: ubuntu-24.04-arm
+
+  # Throwaway: the same workflow on an x86-64 runner.
+  test-php-x64:
+    needs: changes
+    if: needs.changes.outputs.php == 'true'
+    uses: StarCitizenTools/mediawiki-ci-workflows/.github/workflows/test-php.yml@alistair3149/test-php-system-lua
+    with:
+      project-type: extension
+      project-name: Apiunto
+      matrix: >
+        [
+          {"mw": "REL1_47", "php": "8.3", "coverage": "none", "experimental": false}
+        ]
+      extra-extensions: Scribunto
+      runner: ubuntu-24.04
