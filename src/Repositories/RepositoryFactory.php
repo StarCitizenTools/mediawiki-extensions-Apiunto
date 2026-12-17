@@ -18,7 +18,8 @@ class RepositoryFactory {
 		private readonly HttpRequestFactory $requestFactory,
 		private readonly Config $config,
 		private readonly WANObjectCache $cache,
-		private readonly LoggerInterface $logger
+		private readonly LoggerInterface $logger,
+		private readonly string $extensionVersion
 	) {
 	}
 
@@ -41,6 +42,7 @@ class RepositoryFactory {
 			$this->config,
 			$this->cache,
 			$this->logger,
+			$this->extensionVersion,
 			$sourceName,
 			$sourceConfig,
 			$options

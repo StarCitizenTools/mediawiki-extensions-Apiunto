@@ -102,3 +102,12 @@ php maintenance/run.php extensions/Apiunto/maintenance/purgeCache.php
 ```
 
 Add `--dry-run` to preview what would be purged without deleting anything.
+
+## User-Agent
+
+Apiunto appends an `Apiunto/<version>` product token to MediaWiki's own
+User-Agent, for example:
+
+```text
+MediaWiki/1.47.0 (https://wiki.example) Apiunto/3.0.1
+```

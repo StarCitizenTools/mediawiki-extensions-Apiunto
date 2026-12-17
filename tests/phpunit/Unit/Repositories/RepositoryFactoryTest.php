@@ -29,7 +29,8 @@ class RepositoryFactoryTest extends MediaWikiUnitTestCase {
 			$this->createMock( HttpRequestFactory::class ),
 			new HashConfig( [ 'ApiuntoEnableCache' => false ] ),
 			$cache,
-			new NullLogger()
+			new NullLogger(),
+			'3.0.1'
 		);
 	}
 
