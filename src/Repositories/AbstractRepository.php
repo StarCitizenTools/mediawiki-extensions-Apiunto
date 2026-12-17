@@ -12,15 +12,15 @@ use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
 
 abstract class AbstractRepository {
-	public const PROP_KEY = 'apiuntocache';
-	private const DEFAULT_CACHE_DURATION = 86400;
+	public const string PROP_KEY = 'apiuntocache';
+	private const int DEFAULT_CACHE_DURATION = 86400;
 	/**
 	 * Seconds a response stays stored after its cacheDuration ends, so a failed
 	 * refresh can still fall back to it (see serveStale()).
 	 */
-	private const STALE_RETENTION = WANObjectCache::TTL_DAY;
-	private const MAX_REDIRECTS = 3;
-	private const DEFAULT_PORTS = [ 'http' => 80, 'https' => 443 ];
+	private const int STALE_RETENTION = WANObjectCache::TTL_DAY;
+	private const int MAX_REDIRECTS = 3;
+	private const array DEFAULT_PORTS = [ 'http' => 80, 'https' => 443 ];
 
 	private ?string $cacheKey = null;
 

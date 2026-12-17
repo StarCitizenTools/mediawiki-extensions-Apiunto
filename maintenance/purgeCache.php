@@ -24,6 +24,7 @@ class PurgeCache extends Maintenance {
 		$this->addOption( 'dry-run', "Don't actually delete the cache." );
 	}
 
+	#[\Override]
 	public function execute(): void {
 		/** @var CachePurger $purger */
 		$purger = MediaWikiServices::getInstance()->get( 'Apiunto.CachePurger' );
