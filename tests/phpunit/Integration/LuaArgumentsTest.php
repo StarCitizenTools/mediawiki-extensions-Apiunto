@@ -24,6 +24,8 @@ namespace MediaWiki\Extension\Apiunto\Tests\Integration;
 use MediaWiki\Extension\Apiunto\LuaArguments;
 use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaError;
 use MediaWikiIntegrationTestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
 /**
  * @group Apiunto
@@ -32,7 +34,7 @@ use MediaWikiIntegrationTestCase;
 class LuaArgumentsTest extends MediaWikiIntegrationTestCase {
 
 	public function testParsesValidArgs(): void {
-		$result = LuaArguments::parse( [ 'ships', 'Aurora', [ 'a' => '1', 'b' => '2' ] ] );
+		$result = LuaArguments::parse( [ 'ships', 'Aurora', [ 'a' => '1', 'b' => '2' ] ], new NullLogger() );
 		$this->assertSame( 'ships', $result['source'] );
 		$this->assertSame( 'Aurora', $result['identifier'] );
 		$this->assertSame( [ 'a' => '1', 'b' => '2' ], $result['query'] );
@@ -40,34 +42,33 @@ class LuaArgumentsTest extends MediaWikiIntegrationTestCase {
 
 	public function testEmptyOrMissingSourceThrows(): void {
 		$this->expectException( LuaError::class );
-		LuaArguments::parse( [ '', 'Aurora' ] );
+		LuaArguments::parse( [ '', 'Aurora' ], new NullLogger() );
 	}
 
 	public function testMissingSourceThrows(): void {
 		$this->expectException( LuaError::class );
-		LuaArguments::parse( [] );
+		LuaArguments::parse( [], new NullLogger() );
 	}
 
 	public function testNonStringSourceThrows(): void {
 		$this->expectException( LuaError::class );
-		LuaArguments::parse( [ 123, 'Aurora' ] );
+		LuaArguments::parse( [ 123, 'Aurora' ], new NullLogger() );
 	}
 
 	public function testMissingIdentifierThrows(): void {
 		$this->expectException( LuaError::class );
-		LuaArguments::parse( [ 'ships' ] );
+		LuaArguments::parse( [ 'ships' ], new NullLogger() );
 	}
 
 	public function testNonStringIdentifierThrows(): void {
 		$this->expectException( LuaError::class );
-		LuaArguments::parse( [ 'ships', [] ] );
+		LuaArguments::parse( [ 'ships', [] ], new NullLogger() );
 	}
 
 	public function testNonArrayOptionsYieldsEmptyQuery(): void {
-		$result = null;
-		$this->expectPHPError( E_USER_WARNING, static function () use ( &$result ) {
-			$result = LuaArguments::parse( [ 'ships', 'Aurora', 'not-an-array' ] );
-		} );
+		$logger = $this->createMock( LoggerInterface::class );
+		$logger->expects( $this->atLeastOnce() )->method( 'warning' );
+		$result = LuaArguments::parse( [ 'ships', 'Aurora', 'not-an-array' ], $logger );
 		$this->assertSame( [], $result['query'] );
 	}
 
@@ -77,7 +78,7 @@ class LuaArgumentsTest extends MediaWikiIntegrationTestCase {
 			'num' => 5,
 			'empty' => '',
 			7 => 'x',
-		] ] );
+		] ], new NullLogger() );
 		$this->assertSame(
 			[ 'list' => 'a,b,3', 'num' => '5', '7' => 'x' ],
 			$result['query'],

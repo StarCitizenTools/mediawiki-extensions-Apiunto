@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\Apiunto;
 
 use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaError;
+use Psr\Log\LoggerInterface;
 
 /**
  * Validates and normalizes the raw arguments of a mw.ext.Apiunto.fetch() Lua call.
@@ -13,10 +14,11 @@ class LuaArguments {
 
 	/**
 	 * @param array $args Raw func_get_args() from the Lua call.
+	 * @param LoggerInterface $logger Warned when the options argument is not a table.
 	 * @return array{source: string, identifier: string, query: string[]}
 	 * @throws LuaError If the source or identifier argument is missing or the wrong type.
 	 */
-	public static function parse( array $args ): array {
+	public static function parse( array $args, LoggerInterface $logger ): array {
 		if ( !isset( $args[0] ) || !is_string( $args[0] ) || $args[0] === '' ) {
 			throw new LuaError( 'Apiunto: Call to getRaw() requires a non-empty string source as the first argument.' );
 		}
@@ -32,12 +34,11 @@ class LuaArguments {
 			if ( is_array( $args[2] ) ) {
 				$inputOptions = $args[2];
 			} else {
-				wfLogWarning( sprintf(
-					'Apiunto: Call to getRaw() for identifier "%s" expected an array for options ' .
-						'(third argument), got %s. Proceeding with empty options.',
-					$identifier,
-					gettype( $args[2] )
-				) );
+				$logger->warning(
+					'Call to getRaw() for identifier "{identifier}" expected an array for options ' .
+						'(third argument), got {type}. Proceeding with empty options.',
+					[ 'identifier' => $identifier, 'type' => gettype( $args[2] ) ]
+				);
 			}
 		}
 

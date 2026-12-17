@@ -10,6 +10,7 @@ use MediaWiki\Extension\Apiunto\Repositories\RawRepository;
 use MediaWiki\Extension\Apiunto\Repositories\RepositoryFactory;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWikiUnitTestCase;
+use Psr\Log\NullLogger;
 use Wikimedia\ObjectCache\WANObjectCache;
 
 /**
@@ -27,7 +28,8 @@ class RepositoryFactoryTest extends MediaWikiUnitTestCase {
 		return new RepositoryFactory(
 			$this->createMock( HttpRequestFactory::class ),
 			new HashConfig( [ 'ApiuntoEnableCache' => false ] ),
-			$cache
+			$cache,
+			new NullLogger()
 		);
 	}
 
