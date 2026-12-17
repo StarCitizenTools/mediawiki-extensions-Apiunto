@@ -342,7 +342,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$headers = [];
 		$repo = new RawRepository(
 			$this->newHopRequestFactory( [ [ 'code' => 200, 'content' => '{}' ] ], $urls, $headers, $coreUserAgent ),
-			new HashConfig( [ 'ApiuntoEnableCache' => false ] ),
+			new HashConfig( [ 'ApiuntoEnableCache' => false, 'ApiuntoMaxResponseSize' => 0 ] ),
 			$this->newCache(),
 			new NullLogger(),
 			$version,
