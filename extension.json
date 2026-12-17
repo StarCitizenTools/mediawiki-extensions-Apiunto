@@ -32,6 +32,10 @@
 		"ApiuntoEnableCache": {
 			"description": "Save api responses in cache",
 			"value": true
+		},
+		"ApiuntoMaxResponseSize": {
+			"description": "Maximum size, in bytes, of an API response body. A larger response stops downloading and fails the fetch. 0 means no limit. Keep it at or below the cache backend's item size limit.",
+			"value": 0
 		}
 	},
 	"HookHandlers": {

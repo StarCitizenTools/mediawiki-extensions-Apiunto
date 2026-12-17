@@ -67,6 +67,7 @@ calls" error. A call rejected for invalid arguments or an unknown source does no
 | --- | --- | --- |
 | `$wgApiuntoSources` | `[]` | An array of API sources. Each source accepts `baseUrl`, and optional `token`, `timeout` (seconds, default `5`), `cacheDuration` (seconds, default `86400`), and `followRedirects` (default `false`). |
 | `$wgApiuntoEnableCache` | `true` | Whether to cache API responses. |
+| `$wgApiuntoMaxResponseSize` | `0` | Maximum size of an API response body, in bytes. `0` means no limit. Keep it at or below your cache backend's item size limit (1 MB for memcached by default); a larger response cannot be cached, so it is fetched again on every render. |
 
 Editors can request any path on a source's host with its `token` attached, so
 only configure a token whose access every editor may have.
@@ -88,6 +89,19 @@ return the intermediate redirect page concatenated in front of the real payload.
 Redirects are only followed to the same scheme, host and port as the source's
 `baseUrl`; anything else fails the fetch. Responses are cached under the
 *requested* URL, not the resolved one.
+
+### Limiting response size
+
+With `$wgApiuntoMaxResponseSize` set, a response body is counted as it downloads
+and the transfer is stopped as soon as it passes the limit, so an oversized
+response is never held in memory in full or handed to Lua. The limit applies to
+the body after any compression is decoded, and to each redirect hop separately.
+The `Content-Length` header is not relied on, since it can be missing or wrong.
+
+An oversized response is a failed fetch: it is not cached, a stale copy is served
+if there is one (see [Caching](#caching)), and otherwise Lua gets the usual error
+string. Each one is logged as a warning on the `Apiunto` channel with the URL and
+the limit.
 
 ## Caching
 

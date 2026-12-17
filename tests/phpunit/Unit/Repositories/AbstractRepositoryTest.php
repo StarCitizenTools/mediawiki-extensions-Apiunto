@@ -111,11 +111,15 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		?HttpRequestFactory $factory = null,
 		?WANObjectCache $cache = null,
 		bool $cacheEnabled = false,
-		?LoggerInterface $logger = null
+		?LoggerInterface $logger = null,
+		int $maxResponseSize = 0
 	): RawRepository {
 		return new RawRepository(
 			$factory ?? $this->createMock( HttpRequestFactory::class ),
-			new HashConfig( [ 'ApiuntoEnableCache' => $cacheEnabled ] ),
+			new HashConfig( [
+				'ApiuntoEnableCache' => $cacheEnabled,
+				'ApiuntoMaxResponseSize' => $maxResponseSize,
+			] ),
 			$cache ?? $this->newCache(),
 			$logger ?? new NullLogger(),
 			'3.0.1',
@@ -386,7 +390,8 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	private function newStaleRepo(
 		HttpRequestFactory $factory,
 		float &$mockTime,
-		?LoggerInterface $logger = null
+		?LoggerInterface $logger = null,
+		int $maxResponseSize = 0
 	): RawRepository {
 		$mockTime = microtime( true );
 		$cache = $this->newRealCache();
@@ -401,7 +406,8 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 			$factory,
 			$cache,
 			true,
-			$logger
+			$logger,
+			$maxResponseSize
 		);
 	}
 
@@ -583,5 +589,261 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		);
 
 		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
+	}
+
+	/**
+	 * A request that streams its body to the callback given to setCallback(), one
+	 * chunk at a time, the way GuzzleHttpRequest's sink does. Without a callback the
+	 * body is read from getContent(); with one, getContent() is empty, as it is for
+	 * a real request whose body went to a callback.
+	 *
+	 * @param array $response [ 'code' => int, 'location' => string, 'chunks' => string[] ]
+	 * @param string $transport What the transport does with a chunk the callback handles
+	 *   short: 'curl' stops and reports a failure; 'stream' stops but reports success, as
+	 *   Guzzle's StreamHandler does; 'ignore' reads on to the end and reports success.
+	 * @param int &$chunksSent Incremented for each chunk handed to the callback.
+	 */
+	private function newStreamingRequest( array $response, string $transport, int &$chunksSent ): MWHttpRequest {
+		$code = $response['code'];
+		$chunks = $response['chunks'] ?? [];
+		$callback = null;
+		$aborted = false;
+
+		$status = $this->createMock( \StatusValue::class );
+		$status->method( 'isOK' )->willReturnCallback(
+			static function () use ( &$aborted, $code ) {
+				return !$aborted && $code < 400;
+			}
+		);
+
+		$req = $this->createMock( MWHttpRequest::class );
+		$req->method( 'setCallback' )->willReturnCallback(
+			static function ( $cb ) use ( &$callback ) {
+				$callback = $cb;
+			}
+		);
+		$req->method( 'execute' )->willReturnCallback(
+			static function () use ( &$callback, &$aborted, &$chunksSent, $chunks, $transport, $status ) {
+				if ( $callback === null ) {
+					return $status;
+				}
+				foreach ( $chunks as $chunk ) {
+					$chunksSent++;
+					if ( $callback( null, $chunk ) < strlen( $chunk ) && $transport !== 'ignore' ) {
+						$aborted = $transport === 'curl';
+						break;
+					}
+				}
+				return $status;
+			}
+		);
+		$req->method( 'getStatus' )->willReturnCallback(
+			static function () use ( &$aborted, $code ) {
+				return $aborted ? 0 : $code;
+			}
+		);
+		$req->method( 'getFinalUrl' )->willReturn( $response['location'] ?? '' );
+		$req->method( 'getContent' )->willReturnCallback(
+			static function () use ( &$callback, $chunks ) {
+				return $callback === null ? implode( '', $chunks ) : '';
+			}
+		);
+		return $req;
+	}
+
+	/**
+	 * A factory that answers successive create() calls with streaming requests (see
+	 * newStreamingRequest()), recording the URL of each.
+	 *
+	 * @param array[] $responses
+	 * @param string $transport
+	 * @param int &$chunksSent
+	 * @param string[] &$urls
+	 */
+	private function newStreamingRequestFactory(
+		array $responses,
+		string $transport,
+		int &$chunksSent,
+		array &$urls
+	): HttpRequestFactory {
+		$reqs = [];
+		foreach ( $responses as $response ) {
+			$reqs[] = $this->newStreamingRequest( $response, $transport, $chunksSent );
+		}
+
+		$hop = 0;
+		$factory = $this->createMock( HttpRequestFactory::class );
+		$factory->method( 'create' )->willReturnCallback(
+			static function ( string $url ) use ( &$urls, &$hop, $reqs ) {
+				$urls[] = $url;
+				return $reqs[$hop++];
+			}
+		);
+		return $factory;
+	}
+
+	private function newSizeLimitedRepo(
+		int $maxResponseSize,
+		HttpRequestFactory $factory,
+		array $sourceConfig = [],
+		?LoggerInterface $logger = null
+	): RawRepository {
+		return $this->newRepo(
+			$sourceConfig + [ 'baseUrl' => 'https://api.example' ],
+			[
+				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
+				ApiuntoLuaLibrary::QUERY_PARAMS => [],
+			],
+			$factory,
+			$this->newRealCache(),
+			true,
+			$logger,
+			$maxResponseSize
+		);
+	}
+
+	/**
+	 * An oversized body must stop downloading, not be downloaded in full and then
+	 * thrown away, and must fail the fetch whether or not the transport reports the
+	 * abort.
+	 *
+	 * @dataProvider provideTransports
+	 */
+	public function testOversizedResponseStopsDownloadingAndFails( string $transport, int $expectedChunks ): void {
+		$chunksSent = 0;
+		$urls = [];
+		$logger = $this->createMock( LoggerInterface::class );
+		$logger->expects( $this->once() )->method( 'warning' )->with(
+			$this->stringContains( 'maximum size' ),
+			[ 'url' => 'https://api.example/Aurora', 'limit' => 10 ]
+		);
+		$repo = $this->newSizeLimitedRepo(
+			10,
+			$this->newStreamingRequestFactory(
+				[ [ 'code' => 200, 'chunks' => [ '12345', '67890', 'abcde', 'fghij' ] ] ],
+				$transport,
+				$chunksSent,
+				$urls
+			),
+			[],
+			$logger
+		);
+
+		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
+		$this->assertSame( $expectedChunks, $chunksSent );
+	}
+
+	public static function provideTransports(): array {
+		return [
+			// The callback refuses the third chunk, which takes the body past 10 bytes.
+			'stops and reports a failure (curl)' => [ 'curl', 3 ],
+			'stops but reports success (StreamHandler)' => [ 'stream', 3 ],
+			'reads on and reports success' => [ 'ignore', 4 ],
+		];
+	}
+
+	public function testResponseAtLimitIsReturned(): void {
+		$chunksSent = 0;
+		$urls = [];
+		$repo = $this->newSizeLimitedRepo(
+			10,
+			$this->newStreamingRequestFactory(
+				[ [ 'code' => 200, 'chunks' => [ '12345', '67890' ] ] ],
+				'curl',
+				$chunksSent,
+				$urls
+			)
+		);
+
+		$this->assertSame( '1234567890', $repo->getRaw() );
+	}
+
+	/**
+	 * Each hop is its own request, so the limit applies to each body, not to the sum
+	 * of a redirect page and the payload it leads to.
+	 */
+	public function testLimitAppliesToEachRedirectHop(): void {
+		$chunksSent = 0;
+		$urls = [];
+		$repo = $this->newSizeLimitedRepo(
+			12,
+			$this->newStreamingRequestFactory(
+				[
+					[ 'code' => 302, 'location' => 'https://api.example/ships/aurora', 'chunks' => [ '<a>moved</a>' ] ],
+					[ 'code' => 200, 'chunks' => [ '{"name":', '"A"}' ] ],
+				],
+				'curl',
+				$chunksSent,
+				$urls
+			),
+			[ 'followRedirects' => true ]
+		);
+
+		$this->assertSame( '{"name":"A"}', $repo->getRaw() );
+		$this->assertCount( 2, $urls );
+	}
+
+	/**
+	 * A failed fetch is never cached, so each render retries the upstream rather
+	 * than caching the error.
+	 */
+	public function testOversizedResponseIsNotCached(): void {
+		$chunksSent = 0;
+		$urls = [];
+		$tooBig = [ 'code' => 200, 'chunks' => [ str_repeat( 'x', 11 ) ] ];
+		$repo = $this->newSizeLimitedRepo(
+			10,
+			$this->newStreamingRequestFactory( [ $tooBig, $tooBig ], 'curl', $chunksSent, $urls )
+		);
+
+		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
+		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
+		$this->assertCount( 2, $urls, 'both fetches reach the network' );
+	}
+
+	/**
+	 * An oversized refresh takes the same fallback as any other failure: the expired
+	 * response is served, and not written back, so the next request retries.
+	 */
+	public function testOversizedRefreshServesStale(): void {
+		$chunksSent = 0;
+		$urls = [];
+		$tooBig = [ 'code' => 200, 'chunks' => [ 'stale-but-', 'served', 'and then some' ] ];
+		$mockTime = 0.0;
+		$repo = $this->newStaleRepo(
+			$this->newStreamingRequestFactory(
+				[ [ 'code' => 200, 'chunks' => [ 'stale-but-served' ] ], $tooBig, $tooBig ],
+				'curl',
+				$chunksSent,
+				$urls
+			),
+			$mockTime,
+			null,
+			20
+		);
+
+		$this->seedAndExpire( $repo, $mockTime );
+
+		$this->assertSame( 'stale-but-served', $repo->getRaw() );
+		$this->assertSame( 'stale-but-served', $repo->getRaw() );
+		$this->assertCount( 3, $urls, 'each expired read refetches before falling back' );
+	}
+
+	/**
+	 * The default of 0 leaves the request exactly as before: core's own read
+	 * callback buffers the body.
+	 */
+	public function testNoLimitLeavesReadCallbackAlone(): void {
+		$status = $this->createMock( \StatusValue::class );
+		$status->method( 'isOK' )->willReturn( true );
+		$req = $this->createMock( MWHttpRequest::class );
+		$req->expects( $this->never() )->method( 'setCallback' );
+		$req->method( 'execute' )->willReturn( $status );
+		$req->method( 'getStatus' )->willReturn( 200 );
+		$req->method( 'getContent' )->willReturn( str_repeat( 'x', 100 ) );
+		$factory = $this->createMock( HttpRequestFactory::class );
+		$factory->method( 'create' )->willReturn( $req );
+
+		$this->assertSame( str_repeat( 'x', 100 ), $this->newSizeLimitedRepo( 0, $factory )->getRaw() );
 	}
 }
