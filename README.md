@@ -55,6 +55,12 @@ local ships = api.fetch( 'StarCitizenWikiAPI', 'v2/vehicles', {
 } )
 ```
 
+Each distinct request a page makes counts as one expensive function call against
+[`$wgExpensiveParserFunctionLimit`](https://www.mediawiki.org/wiki/Manual:$wgExpensiveParserFunctionLimit),
+whether or not its response is cached. Repeating the same request on the same page
+is free. Past the limit, `fetch()` raises Scribunto's "too many expensive function
+calls" error. A call rejected for invalid arguments or an unknown source does not count.
+
 ## Configurations
 
 | Variable | Default | Description |
