@@ -37,6 +37,7 @@ use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Title\Title;
 use MediaWikiIntegrationTestCase;
 use StatusValue;
+use TestLogger;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
 
@@ -166,5 +167,28 @@ class ApiuntoLuaIntegrationTest extends MediaWikiIntegrationTestCase {
 		$this->setFetchServices( '{"name":"Aurora"}', new WANObjectCache( [ 'cache' => new HashBagOStuff() ] ) );
 
 		$this->assertSame( '{"name":"Aurora"}', $this->runFetch( 'ships', 'ships/' . __FUNCTION__ ) );
+	}
+
+	/**
+	 * The debug console runs no module, so a fetch made there logs a placeholder for it
+	 * rather than failing.
+	 */
+	public function testConsoleFetchLogsNoModule(): void {
+		$this->overrideConfigValues( [
+			'ApiuntoSources' => [ 'ships' => [ 'baseUrl' => 'https://api.example.org/v1/' ] ],
+			'ApiuntoEnableCache' => false,
+			'ApiuntoAllowedDomains' => [],
+		] );
+		$this->setFetchServices( '{"name":"Aurora"}', new WANObjectCache( [ 'cache' => new HashBagOStuff() ] ) );
+		$logger = new TestLogger( true, null, true );
+		$this->setService( 'Apiunto.Logger', $logger );
+
+		$this->assertSame( '{"name":"Aurora"}', $this->runFetch( 'ships', 'ships/' . __FUNCTION__ ) );
+
+		$records = $logger->getBuffer();
+		$this->assertNotEmpty( $records );
+		foreach ( $records as [ , $message, $context ] ) {
+			$this->assertSame( ApiuntoLuaLibrary::NO_MODULE, $context['module'] ?? null, $message );
+		}
 	}
 }

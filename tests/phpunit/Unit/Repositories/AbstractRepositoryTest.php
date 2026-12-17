@@ -14,7 +14,9 @@ use MediaWiki\Http\MWHttpRequest;
 use MediaWiki\Utils\UrlUtils;
 use MediaWikiUnitTestCase;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use Psr\Log\NullLogger;
+use TestLogger;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
 
@@ -30,6 +32,9 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 
 	/** What core's HttpRequestFactory::getUserAgent() returns by default on 1.47. */
 	private const string CORE_USER_AGENT = 'MediaWiki/1.47.0 (https://wiki.example)';
+
+	/** The module that makes the call in the tests of log messages. */
+	private const string MODULE = 'Module:Ships';
 
 	private function newCache(): WANObjectCache {
 		$cache = $this->createMock( WANObjectCache::class );
@@ -416,12 +421,15 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	 * @param HttpRequestFactory $factory
 	 * @param float &$mockTime Set to the clock's starting time; advance it to move the clock.
 	 * @param LoggerInterface|null $logger
+	 * @param int $maxResponseSize
+	 * @param array $options Added to the request options, such as ApiuntoLuaLibrary::MODULE.
 	 */
 	private function newStaleRepo(
 		HttpRequestFactory $factory,
 		float &$mockTime,
 		?LoggerInterface $logger = null,
-		int $maxResponseSize = 0
+		int $maxResponseSize = 0,
+		array $options = []
 	): RawRepository {
 		$mockTime = microtime( true );
 		$cache = $this->newRealCache();
@@ -429,7 +437,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 
 		return $this->newRepo(
 			[ 'baseUrl' => 'https://api.example', 'cacheDuration' => self::STALE_TEST_TTL ],
-			[
+			$options + [
 				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
 				ApiuntoLuaLibrary::QUERY_PARAMS => [],
 			],
@@ -745,7 +753,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$logger = $this->createMock( LoggerInterface::class );
 		$logger->expects( $this->once() )->method( 'warning' )->with(
 			$this->stringContains( 'maximum size' ),
-			[ 'url' => 'https://api.example/Aurora', 'limit' => 10 ]
+			[ 'url' => 'https://api.example/Aurora', 'limit' => 10, 'module' => ApiuntoLuaLibrary::NO_MODULE ]
 		);
 		$repo = $this->newSizeLimitedRepo(
 			10,
@@ -875,5 +883,138 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$factory->method( 'create' )->willReturn( $req );
 
 		$this->assertSame( str_repeat( 'x', 100 ), $this->newSizeLimitedRepo( 0, $factory )->getRaw() );
+	}
+
+	/**
+	 * Asserts that every record names $module, in its context for structured logging
+	 * and in its message for MediaWiki's default logger, which writes only the message.
+	 *
+	 * @return string[] The messages of the warnings among the records
+	 */
+	private function assertLogsNameModule( TestLogger $logger, string $module ): array {
+		$records = $logger->getBuffer();
+		$this->assertNotEmpty( $records );
+
+		$warnings = [];
+		foreach ( $records as [ $level, $message, $context ] ) {
+			$this->assertStringStartsWith( '[{module}] ', $message );
+			$this->assertSame( $module, $context['module'] ?? null, $message );
+			if ( $level === LogLevel::WARNING ) {
+				$warnings[] = $message;
+			}
+		}
+
+		return $warnings;
+	}
+
+	/**
+	 * Every message a failed fetch logs, warnings and debug alike, names the module that
+	 * made the call, so an admin can find the module behind the failure.
+	 */
+	public function testFailedRefreshLogsNameModule(): void {
+		$chunksSent = 0;
+		$urls = [];
+		$mockTime = 0.0;
+		$logger = new TestLogger( true, null, true );
+		$repo = $this->newStaleRepo(
+			$this->newStreamingRequestFactory(
+				[
+					[ 'code' => 200, 'chunks' => [ 'stale-but-served' ] ],
+					[ 'code' => 200, 'chunks' => [ 'stale-but-', 'served', 'and then some' ] ],
+				],
+				'curl',
+				$chunksSent,
+				$urls
+			),
+			$mockTime,
+			$logger,
+			20,
+			[ ApiuntoLuaLibrary::MODULE => self::MODULE ]
+		);
+		$this->seedAndExpire( $repo, $mockTime );
+
+		$this->assertSame( 'stale-but-served', $repo->getRaw() );
+
+		$this->assertSame(
+			[
+				'[{module}] Response from {url} exceeds the maximum size of {limit} bytes',
+				'[{module}] Returning stale content for key {key}',
+			],
+			$this->assertLogsNameModule( $logger, self::MODULE )
+		);
+	}
+
+	public function testErrorRetrievingDataNamesModule(): void {
+		$request = $this->createMock( MWHttpRequest::class );
+		$request->method( 'execute' )->willThrowException( new \RuntimeException( 'network down' ) );
+		$factory = $this->createMock( HttpRequestFactory::class );
+		$factory->method( 'create' )->willReturn( $request );
+		$logger = new TestLogger( true, null, true );
+		$repo = $this->newRepo(
+			[ 'baseUrl' => 'https://api.example' ],
+			[
+				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
+				ApiuntoLuaLibrary::QUERY_PARAMS => [],
+				ApiuntoLuaLibrary::MODULE => self::MODULE,
+			],
+			$factory,
+			null,
+			false,
+			$logger
+		);
+
+		$repo->getRaw();
+
+		$this->assertSame(
+			[ '[{module}] Error retrieving API data: {message}' ],
+			$this->assertLogsNameModule( $logger, self::MODULE )
+		);
+	}
+
+	/**
+	 * A repository built without a module, as in a test or a maintenance script, logs
+	 * a placeholder for it rather than failing.
+	 */
+	public function testLogsWithoutModuleUsePlaceholder(): void {
+		$logger = new TestLogger( true, null, true );
+		$repo = $this->newRepo(
+			[ 'baseUrl' => 'https://internal.example' ],
+			[
+				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
+				ApiuntoLuaLibrary::QUERY_PARAMS => [],
+			],
+			null,
+			$this->newRealCache(),
+			true,
+			$logger,
+			0,
+			new DomainAllowlist( new UrlUtils(), [ 'api.example' ] )
+		);
+
+		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
+
+		$this->assertSame(
+			[ '[{module}] Refused request to {url}: host not in $wgApiuntoAllowedDomains' ],
+			$this->assertLogsNameModule( $logger, ApiuntoLuaLibrary::NO_MODULE )
+		);
+	}
+
+	/**
+	 * The module is for log messages only. Were it part of the cache key, modules that
+	 * fetch the same URL would each cache their own copy of the response.
+	 */
+	public function testModuleIsNotPartOfRequestUrlOrCacheKey(): void {
+		$options = [
+			ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
+			ApiuntoLuaLibrary::QUERY_PARAMS => [],
+		];
+		$withoutModule = $this->newRepo( [ 'baseUrl' => 'https://api.example' ], $options );
+		$withModule = $this->newRepo(
+			[ 'baseUrl' => 'https://api.example' ],
+			$options + [ ApiuntoLuaLibrary::MODULE => self::MODULE ]
+		);
+
+		$this->assertSame( $withoutModule->getRequestUrl(), $withModule->getRequestUrl() );
+		$this->assertSame( $withoutModule->makeCacheKey(), $withModule->makeCacheKey() );
 	}
 }
