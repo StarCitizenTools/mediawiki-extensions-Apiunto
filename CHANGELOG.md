@@ -1,5 +1,31 @@
 # Changelog
 
+## [4.0.0](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/compare/v3.0.1...v4.0.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* Apiunto now requires MediaWiki 1.47 or later and PHP 8.3 or later.
+
+### Features
+
+* add $wgApiuntoAllowedDomains to limit the hosts sources may request ([17c02b8](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/17c02b8eb9d335610e7c5b786d145a2db56def3b))
+* add $wgApiuntoMaxResponseSize to cap response bodies ([22001eb](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/22001eb0bd46558818ce03b2c30bc2116298112d))
+* count fetches against the expensive parser function limit ([a471c2c](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/a471c2c508fd647782dc2193b4f1fdc12a313ed2))
+* name the calling module in fetch log messages ([b197495](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/b1974958d4afa254c1256f10cf67c5926c0eee99))
+
+
+### Bug Fixes
+
+* keep cached responses past their TTL so stale fallback works ([97506ec](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/97506ecd938ff0311d45883fd14f5dc09326ecf9))
+* keep core's User-Agent, which names the wiki, and add an Apiunto token ([0d92001](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/0d92001792feadc3a59138a5723a4204fd527dff))
+* record every #invoke's cache key under Parsoid ([a293e45](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/a293e454b3313662246ca69bfb381e7203545556))
+
+
+### Build System
+
+* require MediaWiki 1.47 and PHP 8.3 ([893967b](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/893967bbb1fb9c960ffbe25fd029e4e983e90a9e))
+
 ## [3.0.1](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/compare/v3.0.0...v3.0.1) (2026-09-03)
 
 
