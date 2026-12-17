@@ -200,6 +200,25 @@ class ApiuntoExpensiveFetchTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( [], $this->requestedUrls );
 	}
 
+	/**
+	 * @dataProvider provideParsers
+	 */
+	public function testDisallowedHostIsNotCounted( bool $useParsoid ): void {
+		$this->overrideConfigValues( [
+			MainConfigNames::ExpensiveParserFunctionLimit => 0,
+			'ApiuntoAllowedDomains' => [ 'other.example.test' ],
+		] );
+
+		$output = $this->parse( '{{#invoke:ApiuntoFetch|tryFetch|v1/a}}', $useParsoid );
+
+		$this->assertSame( 0, $this->getExpensiveCount( $output ) );
+		$this->assertStringContainsString(
+			"Source 'testsource' points at host 'api.example.test', which is not allowed by configuration",
+			$output->getContentHolderText()
+		);
+		$this->assertSame( [], $this->requestedUrls );
+	}
+
 	private function parse( string $wikitext, bool $useParsoid ): ParserOutput {
 		$options = ParserOptions::newFromAnon();
 		if ( $useParsoid ) {

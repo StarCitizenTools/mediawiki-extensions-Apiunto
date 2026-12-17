@@ -7,6 +7,7 @@ namespace MediaWiki\Extension\Apiunto\Repositories;
 use Exception;
 use MediaWiki\Config\Config;
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
+use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
 use MediaWiki\Http\HttpRequestFactory;
 use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
@@ -29,6 +30,7 @@ abstract class AbstractRepository {
 		private readonly Config $config,
 		private readonly WANObjectCache $cache,
 		private readonly LoggerInterface $logger,
+		private readonly DomainAllowlist $domainAllowlist,
 		private readonly string $extensionVersion,
 		protected readonly string $sourceName,
 		protected readonly array $sourceConfig,
@@ -146,6 +148,15 @@ abstract class AbstractRepository {
 		$maxBytes = (int)$this->config->get( 'ApiuntoMaxResponseSize' );
 
 		for ( $hop = 0; ; $hop++ ) {
+			// Defence in depth: ApiuntoLuaLibrary already refuses a source whose baseUrl
+			// is not allowed, and redirects stay on the baseUrl's origin.
+			if ( !$this->domainAllowlist->isAllowedUrl( $url ) ) {
+				$this->logger->warning( 'Refused request to {url}: host not in $wgApiuntoAllowedDomains', [
+					'url' => $url,
+				] );
+				return false;
+			}
+
 			$req = $this->requestFactory->create( $url, [
 				'timeout' => $this->sourceConfig['timeout'] ?? 5,
 			], $caller );

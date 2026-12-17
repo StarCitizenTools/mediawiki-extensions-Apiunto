@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\Apiunto\Repositories;
 
 use MediaWiki\Config\Config;
+use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
 use MediaWiki\Http\HttpRequestFactory;
 use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
@@ -19,6 +20,7 @@ class RepositoryFactory {
 		private readonly Config $config,
 		private readonly WANObjectCache $cache,
 		private readonly LoggerInterface $logger,
+		private readonly DomainAllowlist $domainAllowlist,
 		private readonly string $extensionVersion
 	) {
 	}
@@ -42,6 +44,7 @@ class RepositoryFactory {
 			$this->config,
 			$this->cache,
 			$this->logger,
+			$this->domainAllowlist,
 			$this->extensionVersion,
 			$sourceName,
 			$sourceConfig,
