@@ -6,8 +6,8 @@ Apiunto lets MediaWiki templates pull live data from REST APIs. Configure an API
 
 ## Requirements
 
-- MediaWiki 1.43 or later
-- PHP 8.1 or later
+- MediaWiki 1.47 or later
+- PHP 8.3 or later
 - [Scribunto](https://www.mediawiki.org/wiki/Extension:Scribunto) (hard dependency)
 
 ## Installation

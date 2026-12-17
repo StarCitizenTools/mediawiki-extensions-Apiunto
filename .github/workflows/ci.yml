@@ -53,6 +53,7 @@ jobs:
     with:
       project-type: extension
       project-name: Apiunto
+      mw-branch: REL1_47
       extra-extensions: Scribunto
       runner: ubuntu-24.04-arm
 
@@ -63,5 +64,11 @@ jobs:
     with:
       project-type: extension
       project-name: Apiunto
+      # Only the supported floor and master: the default matrix starts at REL1_43.
+      matrix: >
+        [
+          {"mw": "REL1_47", "php": "8.3", "coverage": "xdebug", "experimental": false},
+          {"mw": "master", "php": "8.6", "coverage": "none", "experimental": true}
+        ]
       extra-extensions: Scribunto
       runner: ubuntu-24.04-arm
