@@ -8,14 +8,9 @@ use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\Apiunto\CacheManifest;
 use MediaWiki\Extension\Apiunto\Hooks\ActionHooks;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
-use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaInterpreterBadVersionError;
-use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaInterpreterNotExecutableError;
-use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaInterpreterNotFoundError;
-use MediaWiki\Extension\Scribunto\ScribuntoException;
+use MediaWiki\Extension\Apiunto\Tests\RequiresLuaTrait;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\WikiPage;
-use MediaWiki\Parser\Parser;
-use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Parser\ParserOutputFlags;
 use MediaWiki\Title\Title;
 use MediaWikiIntegrationTestCase;
@@ -36,6 +31,7 @@ use Wikimedia\ObjectCache\WANObjectCache;
  */
 class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 	use MockHttpTrait;
+	use RequiresLuaTrait;
 
 	private const string BASE_URL = 'https://api.example.test/';
 
@@ -199,26 +195,5 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 				->caller( __METHOD__ )
 				->fetchField()
 		);
-	}
-
-	/**
-	 * Lua needs LuaSandbox, or the standalone binary Scribunto ships, which is x86-64 only.
-	 */
-	private function skipUnlessLuaIsAvailable(): void {
-		$services = $this->getServiceContainer();
-		$parser = $services->getParserFactory()->create();
-		$parser->startExternalParse(
-			Title::makeTitle( NS_MAIN, 'ApiuntoMultipleInvokes' ),
-			ParserOptions::newFromAnon(),
-			Parser::OT_HTML
-		);
-		try {
-			$services->get( 'Scribunto.EngineFactory' )->getEngineForParser( $parser )->getInterpreter();
-		} catch (
-			LuaInterpreterNotFoundError | LuaInterpreterNotExecutableError | LuaInterpreterBadVersionError |
-			ScribuntoException $e
-		) {
-			$this->markTestSkipped( 'No usable Lua engine: ' . $e->getMessage() );
-		}
 	}
 }

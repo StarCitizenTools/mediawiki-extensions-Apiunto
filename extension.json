@@ -24,6 +24,9 @@
 		"MediaWiki\\Extension\\Apiunto\\": "src/",
 		"MediaWiki\\Extension\\Apiunto\\Maintenance\\": "maintenance/"
 	},
+	"TestAutoloadNamespaces": {
+		"MediaWiki\\Extension\\Apiunto\\Tests\\": "tests/phpunit/"
+	},
 	"config": {
 		"ApiuntoSources": {
 			"value": [],

@@ -5,7 +5,7 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\Apiunto\Tests\Integration;
 
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
-use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaEngine;
+use MediaWiki\Extension\Apiunto\Tests\RequiresLuaTrait;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Parser\Parser;
 use MediaWiki\Parser\ParserOptions;
@@ -13,7 +13,6 @@ use MediaWiki\Parser\ParserOutput;
 use MediaWiki\Title\Title;
 use MediaWikiIntegrationTestCase;
 use MockHttpTrait;
-use Throwable;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
 use Wikimedia\TestingAccessWrapper;
@@ -31,6 +30,7 @@ use Wikimedia\TestingAccessWrapper;
  */
 class ApiuntoExpensiveFetchTest extends MediaWikiIntegrationTestCase {
 	use MockHttpTrait;
+	use RequiresLuaTrait;
 
 	private const string BASE_URL = 'https://api.example.test/';
 
@@ -91,18 +91,7 @@ class ApiuntoExpensiveFetchTest extends MediaWikiIntegrationTestCase {
 			return $this->makeFakeHttpRequest( 'fetched ' . basename( $url ) );
 		} );
 		self::clearRequestCache();
-
-		// Scribunto's own Lua tests skip the same way when there is no usable engine.
-		$parser = $this->getServiceContainer()->getParserFactory()->create();
-		$parser->startExternalParse( $this->getTitle(), ParserOptions::newFromAnon(), Parser::OT_HTML );
-		try {
-			$engine = $this->getServiceContainer()->get( 'Scribunto.EngineFactory' )->getEngineForParser( $parser );
-			if ( $engine instanceof LuaEngine ) {
-				$engine->getInterpreter();
-			}
-		} catch ( Throwable $e ) {
-			$this->markTestSkipped( 'Scribunto has no usable Lua engine: ' . $e->getMessage() );
-		}
+		$this->skipUnlessLuaIsAvailable();
 	}
 
 	#[\Override]
