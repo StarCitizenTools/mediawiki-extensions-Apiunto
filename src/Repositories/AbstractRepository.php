@@ -142,6 +142,7 @@ abstract class AbstractRepository {
 	private function fetch( string $caller ) {
 		$url = $this->getFullUrl();
 		$maxHops = ( $this->sourceConfig['followRedirects'] ?? false ) ? self::MAX_REDIRECTS : 0;
+		$maxBytes = (int)$this->config->get( 'ApiuntoMaxResponseSize' );
 
 		for ( $hop = 0; ; $hop++ ) {
 			$req = $this->requestFactory->create( $url, [
@@ -154,8 +155,39 @@ abstract class AbstractRepository {
 				$req->setHeader( 'Authorization', 'Bearer ' . $this->sourceConfig['token'] );
 			}
 
+			// With a limit, the body is counted as it streams in, per hop, and the
+			// transfer is stopped once it passes the limit rather than downloaded in full
+			// and then discarded. Handling fewer bytes than given is how a read callback
+			// aborts a fetch (see MWHttpRequest::setCallback(); curl stops with a write
+			// error). $oversized, not the Status, is what marks the failure: not every
+			// transport reports the abort, as Guzzle's StreamHandler (used without curl)
+			// stops reading but returns OK.
+			$body = null;
+			$oversized = false;
+			if ( $maxBytes > 0 ) {
+				$body = '';
+				$req->setCallback(
+					static function ( $fh, string $chunk ) use ( &$body, &$oversized, $maxBytes ): int {
+						if ( $oversized || strlen( $body ) + strlen( $chunk ) > $maxBytes ) {
+							$oversized = true;
+							return 0;
+						}
+						$body .= $chunk;
+						return strlen( $chunk );
+					}
+				);
+			}
+
 			$status = $req->execute();
 			$code = $req->getStatus();
+
+			if ( $oversized ) {
+				$this->logger->warning( 'Response from {url} exceeds the maximum size of {limit} bytes', [
+					'url' => $url,
+					'limit' => $maxBytes,
+				] );
+				return false;
+			}
 
 			// A 3xx passes isOK() (only >= 400 is fatal), so it must be handled before
 			// the success branch or the redirect page would be returned as the payload.
@@ -180,7 +212,7 @@ abstract class AbstractRepository {
 				return false;
 			}
 
-			return $req->getContent();
+			return $body ?? $req->getContent();
 		}
 	}
 
