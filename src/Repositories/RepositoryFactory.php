@@ -10,9 +10,6 @@ use MediaWiki\Http\HttpRequestFactory;
 use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
 
-/**
- * Builds repository instances with their service dependencies injected.
- */
 class RepositoryFactory {
 
 	public function __construct(
@@ -26,14 +23,9 @@ class RepositoryFactory {
 	}
 
 	/**
-	 * Build a RawRepository for one API source.
-	 *
-	 * @param string $sourceName Configured source name (a key of $wgApiuntoSources).
-	 * @param array $sourceConfig Source config (e.g. baseUrl, token, timeout, cacheDuration,
-	 *   followRedirects).
-	 * @param array $options Request options: ApiuntoLuaLibrary::IDENTIFIER and
-	 *   ApiuntoLuaLibrary::QUERY_PARAMS, appended to the request URL, and
-	 *   ApiuntoLuaLibrary::MODULE, the module that made the call, named in log messages.
+	 * @param string $sourceName
+	 * @param array $sourceConfig
+	 * @param array $options Keyed by ApiuntoLuaLibrary::IDENTIFIER, ::QUERY_PARAMS and ::MODULE.
 	 */
 	public function newRawRepository(
 		string $sourceName,

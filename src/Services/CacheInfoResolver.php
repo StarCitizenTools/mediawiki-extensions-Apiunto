@@ -7,14 +7,6 @@ namespace MediaWiki\Extension\Apiunto\Services;
 use MediaWiki\Config\Config;
 use Wikimedia\ObjectCache\WANObjectCache;
 
-/**
- * Resolves a page's apiuntocache page-property entries into structured rows describing the
- * live cache state, for display on action=info.
- *
- * The page property is the parser-owned index of which keys/URLs a page populates; the live
- * cache state (whether a key is currently cached, when it was cached, when it expires) is read
- * from WANObjectCache at render time so it is never stale.
- */
 class CacheInfoResolver {
 
 	public const string STATUS_CACHED = 'cached';
@@ -30,9 +22,8 @@ class CacheInfoResolver {
 	}
 
 	/**
-	 * @param array $entries Decoded apiuntocache page-property entries
-	 * @return array[] One row per entry, each with keys: source, url, key, count, cacheDuration,
-	 *   status, cachedOn, expiresOn
+	 * @param array[] $entries CacheManifest entries
+	 * @return array[]
 	 */
 	public function resolve( array $entries ): array {
 		$enabled = $this->config->get( 'ApiuntoEnableCache' ) === true;
@@ -74,10 +65,7 @@ class CacheInfoResolver {
 	}
 
 	/**
-	 * Batch-read the live cache state for the entries' keys in a single round trip.
-	 *
-	 * @return array[] Keyed by cache key; each value has cachedOn and expiresOn. Only includes
-	 *   keys that are currently cached (present and not expired).
+	 * @return array[] Keyed by cache key, for keys that are cached and unexpired
 	 */
 	private function fetchLiveState( array $entries ): array {
 		$keys = [];
@@ -91,7 +79,7 @@ class CacheInfoResolver {
 		}
 
 		$curTTLs = [];
-		// Seed $info with the PASS_BY_REF sentinel to opt into the rich per-key metadata format.
+		// PASS_BY_REF opts into the per-key metadata format.
 		$info = WANObjectCache::PASS_BY_REF;
 		$this->cache->getMulti( $keys, $curTTLs, [], $info );
 
@@ -100,7 +88,7 @@ class CacheInfoResolver {
 			$asOf = $info[$key][WANObjectCache::KEY_AS_OF] ?? null;
 			$ttl = $info[$key][WANObjectCache::KEY_TTL] ?? null;
 			$curTTL = $curTTLs[$key] ?? null;
-			// Present and not expired: WANObjectCache clamps curTTL to 0 once a value is stale.
+			// WANObjectCache clamps curTTL to 0 once a value is stale.
 			if ( $asOf !== null && $ttl !== null && $curTTL !== null && $curTTL > 0 ) {
 				$live[$key] = [
 					'cachedOn' => (int)$asOf,

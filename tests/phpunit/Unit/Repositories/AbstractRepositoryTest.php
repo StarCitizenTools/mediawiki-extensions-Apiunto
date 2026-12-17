@@ -27,13 +27,11 @@ use Wikimedia\ObjectCache\WANObjectCache;
  */
 class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 
-	/** cacheDuration, in seconds, of the source used by the stale-content tests. */
 	private const STALE_TEST_TTL = 10;
 
 	/** What core's HttpRequestFactory::getUserAgent() returns by default on 1.47. */
 	private const string CORE_USER_AGENT = 'MediaWiki/1.47.0 (https://wiki.example)';
 
-	/** The module that makes the call in the tests of log messages. */
 	private const string MODULE = 'Module:Ships';
 
 	private function newCache(): WANObjectCache {
@@ -44,10 +42,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		return $cache;
 	}
 
-	/**
-	 * A real WANObjectCache backed by an in-memory store, so the final
-	 * getWithSetCallback() runs the production callback for real.
-	 */
 	private function newRealCache(): WANObjectCache {
 		return new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
 	}
@@ -67,13 +61,9 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * A factory that answers successive create() calls from a queue of canned
-	 * responses, recording the URL and request headers of each hop.
-	 *
 	 * @param array[] $responses Each: [ 'code' => int, 'location' => string, 'content' => string ]
-	 * @param string[] &$urls Receives the URL of each hop, in order.
-	 * @param array[] &$headers Receives the headers set on each hop, in order.
-	 * @param string $userAgent What the factory's getUserAgent() returns.
+	 * @param string[] &$urls Receives each hop's URL.
+	 * @param array[] &$headers Receives each hop's headers.
 	 */
 	private function newHopRequestFactory(
 		array $responses,
@@ -169,8 +159,8 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * Caching is left enabled with a real backing store so a failed fetch surfaces
-	 * as the production error string rather than the cache-disabled empty string.
+	 * Caching stays on so a failed fetch returns the error string, not the empty string it
+	 * returns with caching off.
 	 */
 	private function newRedirectRepo(
 		array $sourceConfig,
@@ -204,11 +194,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$this->assertCount( 1, $urls, 'the redirect must not be followed' );
 	}
 
-	/**
-	 * The redirect page's body must not survive into the result. MediaWiki's own
-	 * followRedirects option concatenates it in front of the payload, which is why
-	 * the hops are issued separately.
-	 */
 	public function testFollowsRedirectAndReturnsOnlyFinalBody(): void {
 		$urls = [];
 		$headers = [];
@@ -249,11 +234,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * A redirect is followed only when it stays on the source's origin. Following
-	 * anything else would let the upstream, or an open redirect on it, point the
-	 * wiki at hosts the admin never configured, including internal ones, and hand
-	 * the response to Lua.
-	 *
 	 * @dataProvider provideCrossOriginRedirects
 	 */
 	public function testDoesNotFollowCrossOriginRedirect( string $location ): void {
@@ -287,8 +267,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * The origin check must not be stricter than URL syntax: an explicit default
-	 * port and a differently-cased host name the same origin.
+	 * An explicit default port or a differently-cased host is still the same origin.
 	 *
 	 * @dataProvider provideSameOriginRedirects
 	 */
@@ -336,10 +315,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * Core's User-Agent is sent whole, because its comment holds
-	 * $wgHTTPUserAgentContact, which names the wiki, and Apiunto adds its own product
-	 * token after it.
-	 *
 	 * @dataProvider provideUserAgents
 	 */
 	public function testSendsCoreUserAgentWithApiuntoToken(
@@ -390,8 +365,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * ApiuntoLuaLibrary refuses such a source before it builds a repository. This is
-	 * the repository's own check, so a URL that gets past that is still not requested.
+	 * Defence in depth: ApiuntoLuaLibrary normally refuses such a source first.
 	 */
 	public function testDoesNotRequestHostOutsideAllowedDomains(): void {
 		$factory = $this->createMock( HttpRequestFactory::class );
@@ -415,14 +389,8 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * A repository with caching on, backed by a real cache on a mock clock so a test
-	 * can move past a response's cacheDuration.
-	 *
 	 * @param HttpRequestFactory $factory
-	 * @param float &$mockTime Set to the clock's starting time; advance it to move the clock.
-	 * @param LoggerInterface|null $logger
-	 * @param int $maxResponseSize
-	 * @param array $options Added to the request options, such as ApiuntoLuaLibrary::MODULE.
+	 * @param float &$mockTime Set to the clock's start; advance it to move the clock.
 	 */
 	private function newStaleRepo(
 		HttpRequestFactory $factory,
@@ -450,24 +418,14 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * Caches a response through request() itself, then moves the clock past its
-	 * cacheDuration.
-	 *
-	 * Seeding through request() rather than a direct set() is the point. The fallback
-	 * only works if request() keeps a response stored after it expires; a set() with
-	 * retention of its own would pass even when request() let every response vanish
-	 * at expiry, which it did.
+	 * Seeds through request(), not a direct set(): the fallback relies on request() keeping
+	 * a response past expiry, which a set() with its own retention would not test.
 	 */
 	private function seedAndExpire( RawRepository $repo, float &$mockTime ): void {
 		$this->assertSame( 'stale-but-served', $repo->getRaw(), 'the seeding fetch succeeds' );
 		$mockTime += self::STALE_TEST_TTL * 2;
 	}
 
-	/**
-	 * The regression this guards. MWHttpRequest reports a 429, 5xx or timeout as a
-	 * non-OK Status rather than throwing, so a fallback guarded on catch alone never
-	 * ran for the very failures it exists to cover.
-	 */
 	public function testServesStaleWhenHttpFailsWithoutThrowing(): void {
 		$urls = [];
 		$headers = [];
@@ -490,11 +448,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$this->assertCount( 2, $urls, 'the expired response is refetched before falling back' );
 	}
 
-	/**
-	 * Stale content must not be written back. Re-storing it under a fresh TTL would
-	 * stop the upstream being retried for another full cacheDuration, so a brief
-	 * outage would become a long stale window.
-	 */
 	public function testStaleContentIsNotWrittenBackToCache(): void {
 		$urls = [];
 		$headers = [];
@@ -561,10 +514,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$this->assertSame( 'stale-but-served', $repo->getRaw() );
 	}
 
-	/**
-	 * Stale content stands in for a day past cacheDuration, not forever: after that
-	 * the response has left the cache and a failed fetch is reported as one.
-	 */
 	public function testDoesNotServeStaleOnceRetentionEnds(): void {
 		$urls = [];
 		$headers = [];
@@ -630,16 +579,14 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * A request that streams its body to the callback given to setCallback(), one
-	 * chunk at a time, the way GuzzleHttpRequest's sink does. Without a callback the
-	 * body is read from getContent(); with one, getContent() is empty, as it is for
-	 * a real request whose body went to a callback.
+	 * Streams the body to the setCallback() callback a chunk at a time, as
+	 * GuzzleHttpRequest's sink does, so getContent() is empty when there is a callback.
 	 *
 	 * @param array $response [ 'code' => int, 'location' => string, 'chunks' => string[] ]
-	 * @param string $transport What the transport does with a chunk the callback handles
-	 *   short: 'curl' stops and reports a failure; 'stream' stops but reports success, as
-	 *   Guzzle's StreamHandler does; 'ignore' reads on to the end and reports success.
-	 * @param int &$chunksSent Incremented for each chunk handed to the callback.
+	 * @param string $transport What happens when the callback takes a chunk short: 'curl'
+	 *   stops and fails, 'stream' stops but succeeds, as Guzzle's StreamHandler does, and
+	 *   'ignore' reads on to the end and succeeds.
+	 * @param int &$chunksSent Counts the chunks handed to the callback.
 	 */
 	private function newStreamingRequest( array $response, string $transport, int &$chunksSent ): MWHttpRequest {
 		$code = $response['code'];
@@ -690,10 +637,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * A factory that answers successive create() calls with streaming requests (see
-	 * newStreamingRequest()), recording the URL of each.
-	 *
-	 * @param array[] $responses
+	 * @param array[] $responses As for newStreamingRequest().
 	 * @param string $transport
 	 * @param int &$chunksSent
 	 * @param string[] &$urls
@@ -741,10 +685,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * An oversized body must stop downloading, not be downloaded in full and then
-	 * thrown away, and must fail the fetch whether or not the transport reports the
-	 * abort.
-	 *
 	 * @dataProvider provideTransports
 	 */
 	public function testOversizedResponseStopsDownloadingAndFails( string $transport, int $expectedChunks ): void {
@@ -796,10 +736,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$this->assertSame( '1234567890', $repo->getRaw() );
 	}
 
-	/**
-	 * Each hop is its own request, so the limit applies to each body, not to the sum
-	 * of a redirect page and the payload it leads to.
-	 */
 	public function testLimitAppliesToEachRedirectHop(): void {
 		$chunksSent = 0;
 		$urls = [];
@@ -821,10 +757,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$this->assertCount( 2, $urls );
 	}
 
-	/**
-	 * A failed fetch is never cached, so each render retries the upstream rather
-	 * than caching the error.
-	 */
 	public function testOversizedResponseIsNotCached(): void {
 		$chunksSent = 0;
 		$urls = [];
@@ -839,10 +771,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$this->assertCount( 2, $urls, 'both fetches reach the network' );
 	}
 
-	/**
-	 * An oversized refresh takes the same fallback as any other failure: the expired
-	 * response is served, and not written back, so the next request retries.
-	 */
 	public function testOversizedRefreshServesStale(): void {
 		$chunksSent = 0;
 		$urls = [];
@@ -867,10 +795,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$this->assertCount( 3, $urls, 'each expired read refetches before falling back' );
 	}
 
-	/**
-	 * The default of 0 leaves the request exactly as before: core's own read
-	 * callback buffers the body.
-	 */
 	public function testNoLimitLeavesReadCallbackAlone(): void {
 		$status = $this->createMock( \StatusValue::class );
 		$status->method( 'isOK' )->willReturn( true );
@@ -886,9 +810,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * Asserts that every record names $module, in its context for structured logging
-	 * and in its message for MediaWiki's default logger, which writes only the message.
-	 *
 	 * @return string[] The messages of the warnings among the records
 	 */
 	private function assertLogsNameModule( TestLogger $logger, string $module ): array {
@@ -907,10 +828,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		return $warnings;
 	}
 
-	/**
-	 * Every message a failed fetch logs, warnings and debug alike, names the module that
-	 * made the call, so an admin can find the module behind the failure.
-	 */
 	public function testFailedRefreshLogsNameModule(): void {
 		$chunksSent = 0;
 		$urls = [];
@@ -971,10 +888,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		);
 	}
 
-	/**
-	 * A repository built without a module, as in a test or a maintenance script, logs
-	 * a placeholder for it rather than failing.
-	 */
 	public function testLogsWithoutModuleUsePlaceholder(): void {
 		$logger = new TestLogger( true, null, true );
 		$repo = $this->newRepo(
@@ -999,10 +912,6 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		);
 	}
 
-	/**
-	 * The module is for log messages only. Were it part of the cache key, modules that
-	 * fetch the same URL would each cache their own copy of the response.
-	 */
 	public function testModuleIsNotPartOfRequestUrlOrCacheKey(): void {
 		$options = [
 			ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',

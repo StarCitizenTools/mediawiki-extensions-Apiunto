@@ -7,9 +7,6 @@ namespace MediaWiki\Extension\Apiunto\Services;
 use MediaWiki\Context\IContextSource;
 use MediaWiki\Html\Html;
 
-/**
- * Renders a resolved cache-info row (from CacheInfoResolver) to the InfoAction HTML list.
- */
 class CacheInfoFormatter {
 
 	/**

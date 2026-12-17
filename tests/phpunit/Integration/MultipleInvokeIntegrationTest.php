@@ -19,10 +19,8 @@ use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
 
 /**
- * A page with several #invokes must record every one's cache key where purging
- * (CachePurger, for action=purge and purgeCache.php) and action=info (ActionHooks) read it:
- * the apiuntocache row in page_props. Parsoid gives each #invoke its own ParserOutput and
- * merges them, so this runs under both Parsoid and the legacy parser.
+ * Parsoid gives each #invoke its own ParserOutput and merges them, so each test runs
+ * under both Parsoid and the legacy parser.
  *
  * @group Apiunto
  * @group Database
@@ -149,10 +147,6 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 		}
 	}
 
-	/**
-	 * Saves the page under the chosen parser, which also drives its links update, so the
-	 * page properties it writes to page_props come from that parser.
-	 */
 	private function editPageWithInvokes( bool $useParsoid ): WikiPage {
 		$this->skipUnlessLuaIsAvailable();
 		$this->overrideConfigValues( [

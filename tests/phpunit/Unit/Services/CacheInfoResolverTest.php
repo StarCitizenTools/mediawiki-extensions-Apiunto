@@ -114,7 +114,6 @@ class CacheInfoResolverTest extends MediaWikiUnitTestCase {
 	}
 
 	public function testLegacyEntryWithoutUrlStillResolves(): void {
-		// Entries written before the url field was added have no 'url'; they must still resolve.
 		$wan = $this->newWanCache();
 		$key = $wan->makeKey( 'ext', 'apiuntocache', sha1( 'legacy' ) );
 		$wan->set( $key, 'data', 3600 );

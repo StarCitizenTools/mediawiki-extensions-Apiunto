@@ -14,17 +14,11 @@ use MediaWiki\Parser\ParserOptions;
 use MediaWiki\Title\Title;
 
 /**
- * For MediaWikiIntegrationTestCase classes whose tests run Lua.
- *
- * Lua needs LuaSandbox, or the standalone binary Scribunto ships, which is x86-64 only.
- * So on arm64 without LuaSandbox, as on CI, Scribunto has no engine that can run, and
- * these tests skip, as Scribunto's own Lua tests do.
+ * Scribunto's standalone Lua binary is x86-64 only, so on arm64 without LuaSandbox there
+ * is no Lua engine and tests that run Lua skip, as Scribunto's own do.
  */
 trait RequiresLuaTrait {
 
-	/**
-	 * Skips the test unless Scribunto's engine can start a Lua interpreter.
-	 */
 	protected function skipUnlessLuaIsAvailable(): void {
 		$services = $this->getServiceContainer();
 		$title = Title::makeTitle( NS_MAIN, 'ApiuntoLuaCheck' );

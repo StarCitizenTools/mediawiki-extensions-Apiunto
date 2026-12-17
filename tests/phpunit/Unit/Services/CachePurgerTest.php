@@ -21,10 +21,8 @@ use Wikimedia\Rdbms\SelectQueryBuilder;
 class CachePurgerTest extends MediaWikiUnitTestCase {
 
 	/**
-	 * The fetch path stores responses through WANObjectCache, which keeps the value under a
-	 * sister key rather than the bare key. Purging must therefore go through the same
-	 * WANObjectCache instance; deleting the bare key from a raw BagOStuff is a silent no-op
-	 * and leaves the response cached.
+	 * WANObjectCache stores the value under a sister key, so deleting the bare key from the
+	 * BagOStuff would be a silent no-op and leave the response cached.
 	 */
 	public function testPurgeByPageIdEvictsWanCachedValue(): void {
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
@@ -33,8 +31,7 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$this->assertSame( 'cached-response', $wanCache->get( $key ), 'precondition: value is cached' );
 
 		$dbProvider = $this->createMock( IConnectionProvider::class );
-		// The apiuntocache page property is parser-owned metadata; purging must not write to it,
-		// so the primary database must never be requested.
+		// Purging must not write the page property, so the primary database is never needed.
 		$dbProvider->expects( $this->never() )->method( 'getPrimaryDatabase' );
 
 		$propertyValue = json_encode( [
@@ -47,10 +44,6 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$this->assertFalse( $wanCache->get( $key ), 'value must be gone after purge' );
 	}
 
-	/**
-	 * The ArticlePurge hook calls purgeByPageId() without a property value, so the keys must be
-	 * read from page_props on the replica before purging.
-	 */
 	public function testPurgeByPageIdReadsPagePropsWhenPropertyValueOmitted(): void {
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
@@ -69,7 +62,7 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 
 		$dbProvider = $this->createMock( IConnectionProvider::class );
 		$dbProvider->method( 'getReplicaDatabase' )->willReturn( $replica );
-		// Purging must not delete the page property, so the primary database is never used.
+		// Purging must not write the page property, so the primary database is never needed.
 		$dbProvider->expects( $this->never() )->method( 'getPrimaryDatabase' );
 
 		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
@@ -78,10 +71,6 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$this->assertFalse( $wanCache->get( $key ), 'value must be gone after purge via page_props lookup' );
 	}
 
-	/**
-	 * A property value that is not valid JSON (or does not decode to an array) must be ignored
-	 * without error and without purging anything.
-	 */
 	public function testPurgeByPageIdIgnoresMalformedPropertyValue(): void {
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
@@ -96,9 +85,6 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$this->assertSame( 'cached-response', $wanCache->get( $key ), 'nothing should be purged' );
 	}
 
-	/**
-	 * Entries without a 'key' are skipped; valid sibling entries are still purged.
-	 */
 	public function testPurgeByPageIdSkipsEntriesMissingAKey(): void {
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );

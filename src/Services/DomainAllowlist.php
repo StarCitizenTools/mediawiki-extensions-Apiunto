@@ -7,32 +7,24 @@ namespace MediaWiki\Extension\Apiunto\Services;
 use MediaWiki\Utils\UrlUtils;
 
 /**
- * Decides which URLs sources may request, from $wgApiuntoAllowedDomains.
+ * Matches hosts as core's UploadFromUrl::isAllowedHost() matches $wgCopyUploadsDomains:
+ * "*" stands for exactly one label, the port is not checked, and an empty list allows any
+ * URL. Unlike core, a non-empty list compares hosts case-insensitively, allows only http
+ * and https, and refuses a URL with no host.
  *
- * Entries use the syntax of core's $wgCopyUploadsDomains and match the way
- * UploadFromUrl::isAllowedHost() matches them: the entry and the host are split on
- * dots, must have the same number of labels, and each label of the entry must equal
- * the host's or be "*". So "*.example.org" allows "api.example.org" but neither
- * "example.org" nor "a.b.example.org". The port is not checked. As in core, an
- * empty list allows every URL.
- *
- * A non-empty list differs from core in three ways: hosts compare case-insensitively,
- * only http and https URLs pass, and a URL with no host is refused.
- *
- * Only host names are checked, not the addresses they resolve to, so this does not stop
- * an allowed name that resolves to an internal address. Requests go through core's
- * HttpRequestFactory, so $wgHTTPProxy applies, and an egress proxy is what stops that.
+ * Only host names are checked, not resolved addresses, so an egress proxy ($wgHTTPProxy)
+ * has to stop an allowed name that resolves to an internal address.
  */
 class DomainAllowlist {
 
 	private const array ALLOWED_SCHEMES = [ 'http', 'https' ];
 
-	/** @var string[][] Each allowed domain, lower-cased and split into labels. */
+	/** @var string[][] */
 	private readonly array $allowedDomains;
 
 	/**
 	 * @param UrlUtils $urlUtils
-	 * @param string[] $allowedDomains Empty for no restriction.
+	 * @param string[] $allowedDomains
 	 */
 	public function __construct(
 		private readonly UrlUtils $urlUtils,
@@ -44,15 +36,12 @@ class DomainAllowlist {
 		);
 	}
 
-	/**
-	 * Whether a source may request the URL.
-	 */
 	public function isAllowedUrl( string $url ): bool {
 		if ( !$this->allowedDomains ) {
 			return true;
 		}
 
-		// UrlUtils is what core parses the URL with, MWHttpRequest included.
+		// Parsed as MWHttpRequest parses it, so the check and the request agree on the host.
 		$parts = $this->urlUtils->parse( $url );
 		if ( $parts === null || $parts['host'] === '' ||
 			!in_array( $parts['scheme'], self::ALLOWED_SCHEMES, true )

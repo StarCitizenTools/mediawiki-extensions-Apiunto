@@ -42,12 +42,6 @@ use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
 
 /**
- * Integration coverage that needs no database: the ScribuntoExternalLibraries hook
- * registers the Apiunto Lua library, the apiuntocache page property round-trips
- * through a real ParserOutput (the store the production write path uses), and
- * fetch() in a real Lua engine honours $wgApiuntoAllowedDomains. The Lua tests skip
- * when Scribunto has no usable Lua engine.
- *
  * @group Apiunto
  * @coversNothing
  */
@@ -85,9 +79,6 @@ class ApiuntoLuaIntegrationTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( 'ext:apiuntocache:abc', $decoded[0]['key'] );
 	}
 
-	/**
-	 * Runs mw.ext.Apiunto.fetch() in the default Lua engine and returns its result.
-	 */
 	private function runFetch( string $sourceName, string $uri ): string {
 		$this->skipUnlessLuaIsAvailable();
 		$services = $this->getServiceContainer();
@@ -112,8 +103,7 @@ class ApiuntoLuaIntegrationTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
-	 * Swaps in the services a fetch touches: HTTP answers with $body, or fails the
-	 * test if $body is null, and the given cache stands in for WANObjectCache.
+	 * With a null $body, any HTTP request fails the test.
 	 */
 	private function setFetchServices( ?string $body, WANObjectCache $cache ): void {
 		$requestFactory = $this->createMock( HttpRequestFactory::class );
@@ -131,9 +121,7 @@ class ApiuntoLuaIntegrationTest extends MediaWikiIntegrationTestCase {
 	}
 
 	/**
-	 * The response is fetched and cached while the host is allowed, then the farm's
-	 * allowlist drops it. The fetch must then fail, rather than be served from the
-	 * request cache or WANObjectCache.
+	 * A response cached while its host was allowed must not be served once it is not.
 	 */
 	public function testFetchFromDisallowedHostRaisesLuaError(): void {
 		$sources = [ 'metadata' => [ 'baseUrl' => 'http://169.254.169.254/' ] ];
@@ -169,10 +157,6 @@ class ApiuntoLuaIntegrationTest extends MediaWikiIntegrationTestCase {
 		$this->assertSame( '{"name":"Aurora"}', $this->runFetch( 'ships', 'ships/' . __FUNCTION__ ) );
 	}
 
-	/**
-	 * The debug console runs no module, so a fetch made there logs a placeholder for it
-	 * rather than failing.
-	 */
 	public function testConsoleFetchLogsNoModule(): void {
 		$this->overrideConfigValues( [
 			'ApiuntoSources' => [ 'ships' => [ 'baseUrl' => 'https://api.example.org/v1/' ] ],

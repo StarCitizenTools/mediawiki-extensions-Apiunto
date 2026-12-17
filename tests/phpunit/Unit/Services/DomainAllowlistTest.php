@@ -19,9 +19,7 @@ class DomainAllowlistTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
-	 * An empty list, the default, allows everything, as core's $wgCopyUploadsDomains
-	 * does. It must leave every install as it was, so none of the checks a non-empty
-	 * list adds apply: not the scheme, and not the host.
+	 * None of the checks a non-empty list adds apply, not even the scheme or the host.
 	 */
 	public function testEmptyListAllowsEveryUrl(): void {
 		$allowlist = $this->newAllowlist( [] );
