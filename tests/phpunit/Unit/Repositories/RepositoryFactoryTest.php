@@ -8,7 +8,9 @@ use MediaWiki\Config\HashConfig;
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
 use MediaWiki\Extension\Apiunto\Repositories\RawRepository;
 use MediaWiki\Extension\Apiunto\Repositories\RepositoryFactory;
+use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
 use MediaWiki\Http\HttpRequestFactory;
+use MediaWiki\Utils\UrlUtils;
 use MediaWikiUnitTestCase;
 use Psr\Log\NullLogger;
 use Wikimedia\ObjectCache\WANObjectCache;
@@ -30,6 +32,7 @@ class RepositoryFactoryTest extends MediaWikiUnitTestCase {
 			new HashConfig( [ 'ApiuntoEnableCache' => false ] ),
 			$cache,
 			new NullLogger(),
+			new DomainAllowlist( new UrlUtils(), [] ),
 			'3.0.1'
 		);
 	}

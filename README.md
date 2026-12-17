@@ -59,13 +59,15 @@ Each distinct request a page makes counts as one expensive function call against
 [`$wgExpensiveParserFunctionLimit`](https://www.mediawiki.org/wiki/Manual:$wgExpensiveParserFunctionLimit),
 whether or not its response is cached. Repeating the same request on the same page
 is free. Past the limit, `fetch()` raises Scribunto's "too many expensive function
-calls" error. A call rejected for invalid arguments or an unknown source does not count.
+calls" error. A call rejected for invalid arguments, an unknown source or a host
+`$wgApiuntoAllowedDomains` does not allow does not count.
 
 ## Configurations
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `$wgApiuntoSources` | `[]` | An array of API sources. Each source accepts `baseUrl`, and optional `token`, `timeout` (seconds, default `5`), `cacheDuration` (seconds, default `86400`), and `followRedirects` (default `false`). |
+| `$wgApiuntoAllowedDomains` | `[]` | Hosts that sources may request, in the syntax of core's [`$wgCopyUploadsDomains`](https://www.mediawiki.org/wiki/Manual:$wgCopyUploadsDomains). As there, an empty list allows any host. A non-empty list allows only `http` and `https` URLs on the hosts it lists. See [Running on a wiki farm](#running-on-a-wiki-farm). |
 | `$wgApiuntoEnableCache` | `true` | Whether to cache API responses. |
 | `$wgApiuntoMaxResponseSize` | `0` | Maximum size of an API response body, in bytes. `0` means no limit. Keep it at or below your cache backend's item size limit (1 MB for memcached by default); a larger response cannot be cached, so it is fetched again on every render. |
 
@@ -102,6 +104,28 @@ An oversized response is a failed fetch: it is not cached, a stale copy is serve
 if there is one (see [Caching](#caching)), and otherwise Lua gets the usual error
 string. Each one is logged as a warning on the `Apiunto` channel with the URL and
 the limit.
+
+## Running on a wiki farm
+
+The farm sets `$wgApiuntoAllowedDomains` and lets wiki admins write
+`$wgApiuntoSources`. A source on a host the list does not allow fails with a Lua
+error, before anything is fetched or served from the cache.
+
+```php
+// Farm-wide, where wiki admins cannot change it
+$wgApiuntoAllowedDomains = [ 'api.star-citizen.wiki', '*.example.org' ];
+```
+
+As in `$wgCopyUploadsDomains`, a `*` stands for exactly one label: `*.example.org`
+allows `api.example.org` but neither `example.org` nor `a.b.example.org`, and an
+empty list, the default, allows any host. Once the list has entries, only `http`
+and `https` URLs pass, hosts compare case-insensitively, and the port is not
+checked.
+
+Requests go through core's `HttpRequestFactory`, so `$wgHTTPProxy` applies with no
+Apiunto-specific setting (hosts in `$wgLocalVirtualHosts` use `$wgLocalHTTPProxy`
+instead). The allowlist checks host names, not resolved IP addresses, so the egress
+proxy is what stops an allowed name that resolves to an internal address.
 
 ## Caching
 

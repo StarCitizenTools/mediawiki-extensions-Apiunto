@@ -32,6 +32,10 @@
 			"value": [],
 			"description": "An array of API sources. Each source has a baseUrl, token, timeout, and cacheDuration."
 		},
+		"ApiuntoAllowedDomains": {
+			"value": [],
+			"description": "Hosts that sources may request, so a wiki farm can let wiki admins configure sources without reviewing each one. Entries use the syntax of $wgCopyUploadsDomains, such as 'api.example.org' or '*.example.org'. As there, an empty list, the default, allows any host. A non-empty list allows only http and https URLs on the hosts it lists."
+		},
 		"ApiuntoEnableCache": {
 			"description": "Save api responses in cache",
 			"value": true

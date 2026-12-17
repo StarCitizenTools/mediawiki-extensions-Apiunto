@@ -8,8 +8,10 @@ use MediaWiki\Config\HashConfig;
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
 use MediaWiki\Extension\Apiunto\Repositories\RawRepository;
+use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\Http\MWHttpRequest;
+use MediaWiki\Utils\UrlUtils;
 use MediaWikiUnitTestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -112,7 +114,8 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		?WANObjectCache $cache = null,
 		bool $cacheEnabled = false,
 		?LoggerInterface $logger = null,
-		int $maxResponseSize = 0
+		int $maxResponseSize = 0,
+		?DomainAllowlist $domainAllowlist = null
 	): RawRepository {
 		return new RawRepository(
 			$factory ?? $this->createMock( HttpRequestFactory::class ),
@@ -122,6 +125,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 			] ),
 			$cache ?? $this->newCache(),
 			$logger ?? new NullLogger(),
+			$domainAllowlist ?? new DomainAllowlist( new UrlUtils(), [] ),
 			'3.0.1',
 			'ships',
 			$sourceConfig,
@@ -345,6 +349,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 			new HashConfig( [ 'ApiuntoEnableCache' => false, 'ApiuntoMaxResponseSize' => 0 ] ),
 			$this->newCache(),
 			new NullLogger(),
+			new DomainAllowlist( new UrlUtils(), [] ),
 			$version,
 			'ships',
 			[ 'baseUrl' => 'https://api.example' ],
@@ -377,6 +382,31 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 				self::CORE_USER_AGENT,
 			],
 		];
+	}
+
+	/**
+	 * ApiuntoLuaLibrary refuses such a source before it builds a repository. This is
+	 * the repository's own check, so a URL that gets past that is still not requested.
+	 */
+	public function testDoesNotRequestHostOutsideAllowedDomains(): void {
+		$factory = $this->createMock( HttpRequestFactory::class );
+		$factory->expects( $this->never() )->method( 'create' );
+
+		$repo = $this->newRepo(
+			[ 'baseUrl' => 'https://internal.example' ],
+			[
+				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
+				ApiuntoLuaLibrary::QUERY_PARAMS => [],
+			],
+			$factory,
+			$this->newRealCache(),
+			true,
+			null,
+			0,
+			new DomainAllowlist( new UrlUtils(), [ 'api.example' ] )
+		);
+
+		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
 	}
 
 	/**

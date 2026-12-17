@@ -5,6 +5,7 @@ declare( strict_types=1 );
 use MediaWiki\Extension\Apiunto\Repositories\RepositoryFactory;
 use MediaWiki\Extension\Apiunto\Services\CacheInfoResolver;
 use MediaWiki\Extension\Apiunto\Services\CachePurger;
+use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
 use MediaWiki\Logger\LoggerFactory;
 use MediaWiki\MediaWikiServices;
 use Psr\Log\LoggerInterface;
@@ -25,6 +26,13 @@ return [
 		);
 	},
 
+	'Apiunto.DomainAllowlist' => static function ( MediaWikiServices $services ): DomainAllowlist {
+		return new DomainAllowlist(
+			$services->getUrlUtils(),
+			$services->getMainConfig()->get( 'ApiuntoAllowedDomains' )
+		);
+	},
+
 	'Apiunto.Logger' => static function (): LoggerInterface {
 		return LoggerFactory::getInstance( 'Apiunto' );
 	},
@@ -35,6 +43,7 @@ return [
 			$services->getMainConfig(),
 			$services->getWANObjectCache(),
 			$services->get( 'Apiunto.Logger' ),
+			$services->get( 'Apiunto.DomainAllowlist' ),
 			$services->getExtensionRegistry()->getAllThings()['Apiunto']['version'] ?? ''
 		);
 	},

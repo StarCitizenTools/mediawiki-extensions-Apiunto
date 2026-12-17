@@ -6,6 +6,7 @@ namespace MediaWiki\Extension\Apiunto;
 
 use MediaWiki\Config\ConfigException;
 use MediaWiki\Extension\Apiunto\Repositories\RepositoryFactory;
+use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
 use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LibraryBase;
 use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaError;
 use MediaWiki\MediaWikiServices;
@@ -78,6 +79,19 @@ class ApiuntoLuaLibrary extends LibraryBase {
 			throw new LuaError( "Apiunto: Source '{$sourceName}' not found in configuration." );
 		}
 		$sourceConfig = $sources[$sourceName];
+
+		// Validated with the source, before the call is counted or its cache key made, so
+		// a disallowed call neither uses up the expensive function limit nor is served
+		// from the request cache or WANObjectCache.
+		/** @var DomainAllowlist $allowlist */
+		$allowlist = MediaWikiServices::getInstance()->get( 'Apiunto.DomainAllowlist' );
+		$baseUrl = (string)( $sourceConfig['baseUrl'] ?? '' );
+		if ( !$allowlist->isAllowedUrl( $baseUrl ) ) {
+			$host = (string)parse_url( $baseUrl, PHP_URL_HOST );
+			throw new LuaError(
+				"Apiunto: Source '{$sourceName}' points at host '{$host}', which is not allowed by configuration."
+			);
+		}
 
 		/** @var RepositoryFactory $factory */
 		$factory = MediaWikiServices::getInstance()->get( 'Apiunto.RepositoryFactory' );
