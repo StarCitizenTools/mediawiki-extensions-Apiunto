@@ -98,7 +98,7 @@ copy rather than all hitting the upstream.
 To purge the entire cache from the command line:
 
 ```sh
-php maintenance/run.php extensions/Apiunto/maintenance/purgeCache.php
+php maintenance/run.php Apiunto:purgeCache
 ```
 
 Add `--dry-run` to preview what would be purged without deleting anything.
