@@ -18,12 +18,6 @@ use Wikimedia\ObjectCache\WANObjectCache;
 use Wikimedia\TestingAccessWrapper;
 
 /**
- * mw.ext.Apiunto.fetch() counts against $wgExpensiveParserFunctionLimit once per
- * distinct request URL per parse, under both the legacy parser and Parsoid.
- *
- * Needs a working Lua engine; skipped when Scribunto has none (for example, on arm64
- * without LuaSandbox, where the bundled standalone binary cannot run).
- *
  * @group Apiunto
  * @group Database
  * @covers \MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary
@@ -34,12 +28,6 @@ class ApiuntoExpensiveFetchTest extends MediaWikiIntegrationTestCase {
 
 	private const string BASE_URL = 'https://api.example.test/';
 
-	/**
-	 * fetch() makes every call it is given; tryFetch() wraps each in pcall() and
-	 * reports "error: <message>" for a call that failed, so one #invoke shows what
-	 * happened to all of them. Each takes the URIs as positional arguments and an
-	 * optional source= (default "testsource").
-	 */
 	private const string MODULE = <<<'LUA'
 		local p = {}
 
@@ -68,7 +56,7 @@ class ApiuntoExpensiveFetchTest extends MediaWikiIntegrationTestCase {
 		return p
 		LUA;
 
-	/** @var string[] URLs requested over HTTP, in order. */
+	/** @var string[] */
 	private array $requestedUrls = [];
 
 	private ?Parser $legacyParser = null;

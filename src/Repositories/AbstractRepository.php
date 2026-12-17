@@ -15,10 +15,7 @@ use Wikimedia\ObjectCache\WANObjectCache;
 abstract class AbstractRepository {
 	public const string PROP_KEY = 'apiuntocache';
 	private const int DEFAULT_CACHE_DURATION = 86400;
-	/**
-	 * Seconds a response stays stored after its cacheDuration ends, so a failed
-	 * refresh can still fall back to it (see serveStale()).
-	 */
+	/** How long past cacheDuration a response is kept, for serveStale(). */
 	private const int STALE_RETENTION = WANObjectCache::TTL_DAY;
 	private const int MAX_REDIRECTS = 3;
 	private const array DEFAULT_PORTS = [ 'http' => 80, 'https' => 443 ];
@@ -38,9 +35,7 @@ abstract class AbstractRepository {
 	) {
 	}
 
-	/**
-	 * Perform the request, returning the response body (or an error string).
-	 */
+	/** The response body, or an error string if the fetch failed. */
 	protected function request(): string {
 		$cacheMiss = false;
 		$caller = __METHOD__;
@@ -77,12 +72,8 @@ abstract class AbstractRepository {
 			$key,
 			$ttl,
 			$callback,
-			// WANObjectCache otherwise stores a response for exactly $ttl, so it is gone by
-			// the time a refresh fails and serveStale() has nothing to serve. "lockTSE"
-			// keeps it stored for STALE_RETENTION past $ttl, and lets one request refresh
-			// an expired response while concurrent ones get the stale copy instead of all
-			// hitting the upstream. Skipped for a TTL of 0 (indefinite): such a response
-			// never expires, so there is nothing to keep past expiry.
+			// Without lockTSE a response is gone once $ttl ends, leaving serveStale() nothing.
+			// A TTL of 0 never expires, so it needs none.
 			$ttl > 0 ? [ 'lockTSE' => self::STALE_RETENTION ] : []
 		);
 
@@ -99,18 +90,8 @@ abstract class AbstractRepository {
 	}
 
 	/**
-	 * Last resort when a fetch fails: hand back the response cached from a previous
-	 * run, if WANObjectCache still has one. request() keeps responses stored for
-	 * STALE_RETENTION past their TTL so that it usually does.
-	 *
-	 * This runs for *any* failure, not just a thrown one. MWHttpRequest reports a
-	 * timeout, connection refusal, DNS failure, 429 or 5xx as a non-OK Status rather
-	 * than an exception (GuzzleHttpRequest::execute() catches every GuzzleException
-	 * and calls Status::fatal), so guarding the fallback on catch alone left it
-	 * unreachable for the very cases it exists to cover.
-	 *
-	 * @param string|false $oldValue Value WANObjectCache is regenerating over.
-	 * @param int|float &$ttl Set to TTL_UNCACHEABLE when stale content is served.
+	 * @param string|false $oldValue The expired value WANObjectCache is regenerating.
+	 * @param int|float &$ttl
 	 * @return string|false
 	 */
 	private function serveStale( $oldValue, &$ttl ) {
@@ -118,10 +99,8 @@ abstract class AbstractRepository {
 			return false;
 		}
 
-		// Do not write the stale value back. Re-storing it under a fresh TTL would
-		// stop the upstream being retried for another full cacheDuration, turning a
-		// brief outage into a long stale window. Leaving the entry untouched means
-		// the next request tries again.
+		// Not written back: a fresh TTL would stop the upstream being retried for a whole
+		// cacheDuration, turning a brief outage into a long stale window.
 		$ttl = WANObjectCache::TTL_UNCACHEABLE;
 
 		$this->logger->warning(
@@ -133,15 +112,9 @@ abstract class AbstractRepository {
 	}
 
 	/**
-	 * Issues the HTTP request, following redirects within the source's origin when
-	 * it opts in, and returns the final response body (or false on failure).
-	 *
-	 * MediaWiki's own `followRedirects` option cannot be used for this.
-	 * GuzzleHttpRequest streams every hop into a single MWCallbackStream sink, and
-	 * Guzzle's redirect middleware reuses that same sink for the follow-up request,
-	 * so getContent() returns the intermediate redirect page concatenated in front
-	 * of the real payload. Issuing each hop as its own request keeps the bodies
-	 * apart.
+	 * Follows redirects one request per hop. Core's followRedirects option can't be used:
+	 * Guzzle reuses one sink for every hop, so the payload would come prefixed with the
+	 * redirect page.
 	 *
 	 * @return string|false
 	 */
@@ -151,8 +124,7 @@ abstract class AbstractRepository {
 		$maxBytes = (int)$this->config->get( 'ApiuntoMaxResponseSize' );
 
 		for ( $hop = 0; ; $hop++ ) {
-			// Defence in depth: ApiuntoLuaLibrary already refuses a source whose baseUrl
-			// is not allowed, and redirects stay on the baseUrl's origin.
+			// Defence in depth: ApiuntoLuaLibrary has already checked the baseUrl.
 			if ( !$this->domainAllowlist->isAllowedUrl( $url ) ) {
 				$this->logger->warning(
 					'[{module}] Refused request to {url}: host not in $wgApiuntoAllowedDomains',
@@ -165,19 +137,13 @@ abstract class AbstractRepository {
 				'timeout' => $this->sourceConfig['timeout'] ?? 5,
 			], $caller );
 			$req->setHeader( 'User-Agent', $this->getUserAgent() );
-			// Every hop is on the configured origin (see isSameOrigin), so the token
-			// never travels anywhere but the host it was issued for.
+			// Every hop stays on the baseUrl's origin, so the token goes nowhere else.
 			if ( !empty( $this->sourceConfig['token'] ) ) {
 				$req->setHeader( 'Authorization', 'Bearer ' . $this->sourceConfig['token'] );
 			}
 
-			// With a limit, the body is counted as it streams in, per hop, and the
-			// transfer is stopped once it passes the limit rather than downloaded in full
-			// and then discarded. Handling fewer bytes than given is how a read callback
-			// aborts a fetch (see MWHttpRequest::setCallback(); curl stops with a write
-			// error). $oversized, not the Status, is what marks the failure: not every
-			// transport reports the abort, as Guzzle's StreamHandler (used without curl)
-			// stops reading but returns OK.
+			// Accepting fewer bytes than given aborts the transfer. $oversized, not the Status,
+			// marks the failure: Guzzle's StreamHandler stops reading but still reports OK.
 			$body = null;
 			$oversized = false;
 			if ( $maxBytes > 0 ) {
@@ -205,14 +171,11 @@ abstract class AbstractRepository {
 				return false;
 			}
 
-			// A 3xx passes isOK() (only >= 400 is fatal), so it must be handled before
-			// the success branch or the redirect page would be returned as the payload.
+			// Before isOK(), which a 3xx passes: the redirect page must not become the payload.
 			if ( $code >= 300 && $code < 400 ) {
 				$next = $req->getFinalUrl();
 				if ( $hop >= $maxHops || $next === $url || !$this->isSameOrigin( $next ) ) {
-					// A response condition, not an exception: request() turns the false
-					// into the caller-visible error string. Debug-level so a source that
-					// legitimately meets redirects doesn't flood the log with warnings.
+					// Debug, not warning: a source may meet redirects routinely.
 					$this->logger->debug(
 						'[{module}] Unfollowed redirect ({code}) from {from} to {to}',
 						$this->logContext( [ 'code' => $code, 'from' => $url, 'to' => $next ] )
@@ -232,9 +195,7 @@ abstract class AbstractRepository {
 	}
 
 	/**
-	 * Adds the module that made the call to a log message's context, for the
-	 * "[{module}]" the message starts with. It is named in the message as well as the
-	 * context because MediaWiki's default logger writes only the message.
+	 * The module is named in the message as well because LegacyLogger writes only the message.
 	 */
 	private function logContext( array $context = [] ): array {
 		return $context + [
@@ -243,12 +204,8 @@ abstract class AbstractRepository {
 	}
 
 	/**
-	 * The User-Agent sent upstream: core's own, then an Apiunto product token, for
-	 * example "MediaWiki/1.47.0 (https://wiki.example) Apiunto/3.0.1".
-	 *
-	 * Core's comment holds $wgHTTPUserAgentContact, which defaults to the wiki's
-	 * canonical server. It is what lets an API operator tell which wiki the traffic
-	 * comes from, so core's header is kept whole.
+	 * Keeps core's User-Agent whole: its comment names the wiki, which is how an API
+	 * operator tells which wiki the traffic comes from.
 	 */
 	private function getUserAgent(): string {
 		$userAgent = $this->requestFactory->getUserAgent();
@@ -260,27 +217,15 @@ abstract class AbstractRepository {
 	}
 
 	/**
-	 * Whether a redirect target stays on the source's origin: the scheme, host and
-	 * port of its baseUrl.
-	 *
-	 * Anything else is refused. The upstream, or an open redirect on it, could
-	 * otherwise point the wiki at hosts the admin never configured, including
-	 * internal ones, and the body would be handed to Lua and cached. The scheme is
-	 * part of the check because an HTTPS to HTTP downgrade on the same name would
-	 * drop the certificate verification that stops a rebound hostname reaching an
-	 * internal service.
+	 * Whether a redirect stays on the baseUrl's scheme, host and port. Otherwise an open
+	 * redirect could point the wiki at internal hosts, and an HTTPS to HTTP downgrade would
+	 * drop the certificate check that stops a rebound hostname reaching an internal service.
 	 */
 	private function isSameOrigin( string $url ): bool {
 		$origin = self::origin( $url );
 		return $origin !== null && $origin === self::origin( $this->sourceConfig['baseUrl'] ?? '' );
 	}
 
-	/**
-	 * Normalizes a URL to "scheme://host:port", lower-cased and with the scheme's
-	 * default port filled in, so equal origins compare equal however they are spelt.
-	 *
-	 * @return string|null Null when the URL has no scheme or host.
-	 */
 	private static function origin( string $url ): ?string {
 		$parts = parse_url( $url );
 		if ( $parts === false || !isset( $parts['scheme'] ) || !isset( $parts['host'] ) ) {
@@ -292,16 +237,11 @@ abstract class AbstractRepository {
 		return sprintf( '%s://%s:%d', $scheme, strtolower( $parts['host'] ), $port );
 	}
 
-	/**
-	 * Creates a key for caching.
-	 */
 	public function makeCacheKey(): string {
 		if ( $this->cacheKey !== null ) {
 			return $this->cacheKey;
 		}
 
-		// Hash the request URL so the key stays short and bounded. The readable URL is
-		// recorded separately in the page property for display on action=info.
 		$this->cacheKey = $this->cache->makeKey(
 			'ext',
 			self::PROP_KEY,
@@ -311,9 +251,6 @@ abstract class AbstractRepository {
 		return $this->cacheKey;
 	}
 
-	/**
-	 * The full request URL (base URL + identifier + query string).
-	 */
 	public function getRequestUrl(): string {
 		return $this->getFullUrl();
 	}

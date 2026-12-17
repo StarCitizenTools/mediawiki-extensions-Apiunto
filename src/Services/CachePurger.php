@@ -71,18 +71,13 @@ class CachePurger {
 
 		foreach ( $caches as $cacheInfo ) {
 			if ( isset( $cacheInfo['key'] ) ) {
-				// HOLDOFF_TTL_NONE: cached responses come from an external API, not a
-				// DB replica, so there is no replica-lag window to guard against. Use a
-				// non-volatile purge so the next fetch can repopulate the cache immediately.
+				// No hold-off: the data comes from an external API, not a lagging replica, so the
+				// next fetch may cache it again at once.
 				$this->cache->delete( $cacheInfo['key'], WANObjectCache::HOLDOFF_TTL_NONE );
 			}
 		}
 
-		// The apiuntocache page property is parser-derived metadata owned by the
-		// parse/LinksUpdate lifecycle. It is deliberately left untouched here: it records
-		// which cache keys the page populates (used for purging and shown on action=info),
-		// is rewritten on every reparse, and a plain purge does not trigger a LinksUpdate to
-		// restore it. Deleting it would make the keys un-purgeable and hide the info section
-		// until the next edit.
+		// The page property is left alone: a purge doesn't run LinksUpdate to restore it, so
+		// deleting it would leave the keys unpurgeable and hide action=info until the next edit.
 	}
 }

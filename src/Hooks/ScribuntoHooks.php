@@ -7,9 +7,6 @@ namespace MediaWiki\Extension\Apiunto\Hooks;
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
 use MediaWiki\Extension\Scribunto\Hooks\ScribuntoExternalLibrariesHook;
 
-/**
- * Hooks for Apiunto extension
- */
 class ScribuntoHooks implements ScribuntoExternalLibrariesHook {
 
 	/**

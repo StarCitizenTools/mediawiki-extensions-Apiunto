@@ -15,11 +15,6 @@ use TestLogger;
 use Wikimedia\TestingAccessWrapper;
 
 /**
- * The messages a fetch logs name the module whose #invoke made it, which the library
- * gets from Scribunto, under both the legacy parser and Parsoid.
- *
- * Needs a working Lua engine; skipped when Scribunto has none.
- *
  * @group Apiunto
  * @group Database
  * @covers \MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary

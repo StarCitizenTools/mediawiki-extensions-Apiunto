@@ -9,12 +9,8 @@ use MediaWiki\Extension\Apiunto\CacheManifest;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
 
 /**
- * Stores the cache entries each fetch recorded while the page was parsed
- * (CacheManifest::record()) in the apiuntocache page property, where purging and
- * action=info read them.
- *
- * The hook runs on the page's complete ParserOutput, under Parsoid and the legacy parser
- * alike, before it is cached and before LinksUpdate writes its page properties to page_props.
+ * This hook sees the page's complete ParserOutput under both Parsoid and the legacy
+ * parser, before LinksUpdate saves its page properties.
  */
 class ParserOutputHooks implements ContentAlterParserOutputHook {
 

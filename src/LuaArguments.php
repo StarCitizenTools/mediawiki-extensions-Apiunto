@@ -7,17 +7,11 @@ namespace MediaWiki\Extension\Apiunto;
 use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaError;
 use Psr\Log\LoggerInterface;
 
-/**
- * Validates and normalizes the raw arguments of a mw.ext.Apiunto.fetch() Lua call.
- */
 class LuaArguments {
 
 	/**
-	 * @param array $args Raw func_get_args() from the Lua call.
-	 * @param LoggerInterface $logger Warned when the options argument is not a table.
-	 * @param string $module The module that made the call, named in that warning.
 	 * @return array{source: string, identifier: string, query: string[]}
-	 * @throws LuaError If the source or identifier argument is missing or the wrong type.
+	 * @throws LuaError
 	 */
 	public static function parse(
 		array $args,
@@ -55,8 +49,7 @@ class LuaArguments {
 	}
 
 	/**
-	 * @param array $arguments
-	 * @return string[] HTTP query data, filtered for non-empty values.
+	 * @return string[]
 	 */
 	private static function normalizeQuery( array $arguments ): array {
 		$query = [];
