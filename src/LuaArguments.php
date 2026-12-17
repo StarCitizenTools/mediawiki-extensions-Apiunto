@@ -15,10 +15,15 @@ class LuaArguments {
 	/**
 	 * @param array $args Raw func_get_args() from the Lua call.
 	 * @param LoggerInterface $logger Warned when the options argument is not a table.
+	 * @param string $module The module that made the call, named in that warning.
 	 * @return array{source: string, identifier: string, query: string[]}
 	 * @throws LuaError If the source or identifier argument is missing or the wrong type.
 	 */
-	public static function parse( array $args, LoggerInterface $logger ): array {
+	public static function parse(
+		array $args,
+		LoggerInterface $logger,
+		string $module = ApiuntoLuaLibrary::NO_MODULE
+	): array {
 		if ( !isset( $args[0] ) || !is_string( $args[0] ) || $args[0] === '' ) {
 			throw new LuaError( 'Apiunto: Call to getRaw() requires a non-empty string source as the first argument.' );
 		}
@@ -35,9 +40,9 @@ class LuaArguments {
 				$inputOptions = $args[2];
 			} else {
 				$logger->warning(
-					'Call to getRaw() for identifier "{identifier}" expected an array for options ' .
+					'[{module}] Call to getRaw() for identifier "{identifier}" expected an array for options ' .
 						'(third argument), got {type}. Proceeding with empty options.',
-					[ 'identifier' => $identifier, 'type' => gettype( $args[2] ) ]
+					[ 'identifier' => $identifier, 'type' => gettype( $args[2] ), 'module' => $module ]
 				);
 			}
 		}

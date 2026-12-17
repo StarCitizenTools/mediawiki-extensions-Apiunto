@@ -22,6 +22,15 @@ class ApiuntoLuaLibrary extends LibraryBase {
 
 	public const string QUERY_PARAMS = 'query';
 
+	/**
+	 * The module that made the call. Only log messages use it: it is not part of the
+	 * request URL or the cache key.
+	 */
+	public const string MODULE = 'module';
+
+	/** Stands in for the module in log messages when Scribunto reports none. */
+	public const string NO_MODULE = 'no module';
+
 	private static array $requestCache = [];
 
 	/**
@@ -71,8 +80,9 @@ class ApiuntoLuaLibrary extends LibraryBase {
 	 */
 	public function getRaw(): array {
 		$logger = $this->getLogger();
+		$module = $this->getCallingModule();
 		[ 'source' => $sourceName, 'identifier' => $identifier, 'query' => $queryParams ] =
-			LuaArguments::parse( func_get_args(), $logger );
+			LuaArguments::parse( func_get_args(), $logger, $module );
 
 		$sources = $this->getConfigValue( 'ApiuntoSources' );
 		if ( !isset( $sources[$sourceName] ) ) {
@@ -101,6 +111,7 @@ class ApiuntoLuaLibrary extends LibraryBase {
 			[
 				self::IDENTIFIER => $identifier,
 				self::QUERY_PARAMS => $queryParams,
+				self::MODULE => $module,
 			]
 		);
 
@@ -112,11 +123,11 @@ class ApiuntoLuaLibrary extends LibraryBase {
 
 		if ( isset( self::$requestCache[$cacheKey] ) ) {
 			$response = self::$requestCache[$cacheKey];
-			$logger->debug( 'Request cache HIT: {key}', [ 'key' => $cacheKey ] );
+			$logger->debug( '[{module}] Request cache HIT: {key}', [ 'key' => $cacheKey, 'module' => $module ] );
 		} else {
 			$response = $repository->getRaw();
 			self::$requestCache[$cacheKey] = $response;
-			$logger->debug( 'Request cache MISS: {key}', [ 'key' => $cacheKey ] );
+			$logger->debug( '[{module}] Request cache MISS: {key}', [ 'key' => $cacheKey, 'module' => $module ] );
 		}
 
 		$this->writeCachePropertyKey( $sourceName, $cacheKey, $repository->getRequestUrl() );
@@ -143,6 +154,16 @@ class ApiuntoLuaLibrary extends LibraryBase {
 
 		$this->incrementExpensiveFunctionCount();
 		$this->countedRequests[$url] = true;
+	}
+
+	/**
+	 * The module to name in log messages, so an admin can find the module behind a
+	 * fetch: the one whose #invoke is running. Scribunto tracks only that module, so a
+	 * fetch made in a module it requires is logged under it too. Outside #invoke, as in
+	 * the debug console, Scribunto reports none.
+	 */
+	private function getCallingModule(): string {
+		return $this->getEngine()->getCurrentModuleName() ?? self::NO_MODULE;
 	}
 
 	/**

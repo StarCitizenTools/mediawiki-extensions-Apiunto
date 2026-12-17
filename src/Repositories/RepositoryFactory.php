@@ -31,8 +31,9 @@ class RepositoryFactory {
 	 * @param string $sourceName Configured source name (a key of $wgApiuntoSources).
 	 * @param array $sourceConfig Source config (e.g. baseUrl, token, timeout, cacheDuration,
 	 *   followRedirects).
-	 * @param array $options Request options, keyed by ApiuntoLuaLibrary::IDENTIFIER and
-	 *   ApiuntoLuaLibrary::QUERY_PARAMS, appended to the request URL.
+	 * @param array $options Request options: ApiuntoLuaLibrary::IDENTIFIER and
+	 *   ApiuntoLuaLibrary::QUERY_PARAMS, appended to the request URL, and
+	 *   ApiuntoLuaLibrary::MODULE, the module that made the call, named in log messages.
 	 */
 	public function newRawRepository(
 		string $sourceName,

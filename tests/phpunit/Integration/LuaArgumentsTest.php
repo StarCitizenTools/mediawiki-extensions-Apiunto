@@ -67,8 +67,11 @@ class LuaArgumentsTest extends MediaWikiIntegrationTestCase {
 
 	public function testNonArrayOptionsYieldsEmptyQuery(): void {
 		$logger = $this->createMock( LoggerInterface::class );
-		$logger->expects( $this->atLeastOnce() )->method( 'warning' );
-		$result = LuaArguments::parse( [ 'ships', 'Aurora', 'not-an-array' ], $logger );
+		$logger->expects( $this->once() )->method( 'warning' )->with(
+			$this->stringStartsWith( '[{module}] ' ),
+			$this->callback( static fn ( array $context ) => $context['module'] === 'Module:Ships' )
+		);
+		$result = LuaArguments::parse( [ 'ships', 'Aurora', 'not-an-array' ], $logger, 'Module:Ships' );
 		$this->assertSame( [], $result['query'] );
 	}
 

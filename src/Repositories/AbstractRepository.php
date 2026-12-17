@@ -46,15 +46,15 @@ abstract class AbstractRepository {
 		$caller = __METHOD__;
 		$callback = function ( $oldValue, &$ttl ) use ( &$cacheMiss, $caller ) {
 			$cacheMiss = true;
-			$this->logger->debug( 'Retrieving Data from API' );
+			$this->logger->debug( '[{module}] Retrieving Data from API', $this->logContext() );
 
 			try {
 				$content = $this->fetch( $caller );
 			} catch ( Exception $e ) {
-				$this->logger->warning( 'Error retrieving API data: {message}', [
+				$this->logger->warning( '[{module}] Error retrieving API data: {message}', $this->logContext( [
 					'message' => $e->getMessage(),
 					'exception' => $e,
-				] );
+				] ) );
 				$content = false;
 			}
 
@@ -66,7 +66,7 @@ abstract class AbstractRepository {
 		};
 
 		if ( $this->config->get( 'ApiuntoEnableCache' ) !== true ) {
-			$this->logger->debug( 'Object cache is disabled' );
+			$this->logger->debug( '[{module}] Object cache is disabled', $this->logContext() );
 			$discardedTtl = 0;
 			return (string)$callback( false, $discardedTtl );
 		}
@@ -87,8 +87,8 @@ abstract class AbstractRepository {
 		);
 
 		$this->logger->debug(
-			$cacheMiss ? 'Object cache MISS: {key}' : 'Object cache HIT: {key}',
-			[ 'key' => $key ]
+			$cacheMiss ? '[{module}] Object cache MISS: {key}' : '[{module}] Object cache HIT: {key}',
+			$this->logContext( [ 'key' => $key ] )
 		);
 
 		if ( $value === false ) {
@@ -124,7 +124,10 @@ abstract class AbstractRepository {
 		// the next request tries again.
 		$ttl = WANObjectCache::TTL_UNCACHEABLE;
 
-		$this->logger->warning( 'Returning stale content for key {key}', [ 'key' => $this->makeCacheKey() ] );
+		$this->logger->warning(
+			'[{module}] Returning stale content for key {key}',
+			$this->logContext( [ 'key' => $this->makeCacheKey() ] )
+		);
 
 		return $oldValue;
 	}
@@ -151,9 +154,10 @@ abstract class AbstractRepository {
 			// Defence in depth: ApiuntoLuaLibrary already refuses a source whose baseUrl
 			// is not allowed, and redirects stay on the baseUrl's origin.
 			if ( !$this->domainAllowlist->isAllowedUrl( $url ) ) {
-				$this->logger->warning( 'Refused request to {url}: host not in $wgApiuntoAllowedDomains', [
-					'url' => $url,
-				] );
+				$this->logger->warning(
+					'[{module}] Refused request to {url}: host not in $wgApiuntoAllowedDomains',
+					$this->logContext( [ 'url' => $url ] )
+				);
 				return false;
 			}
 
@@ -194,10 +198,10 @@ abstract class AbstractRepository {
 			$code = $req->getStatus();
 
 			if ( $oversized ) {
-				$this->logger->warning( 'Response from {url} exceeds the maximum size of {limit} bytes', [
-					'url' => $url,
-					'limit' => $maxBytes,
-				] );
+				$this->logger->warning(
+					'[{module}] Response from {url} exceeds the maximum size of {limit} bytes',
+					$this->logContext( [ 'url' => $url, 'limit' => $maxBytes ] )
+				);
 				return false;
 			}
 
@@ -209,11 +213,10 @@ abstract class AbstractRepository {
 					// A response condition, not an exception: request() turns the false
 					// into the caller-visible error string. Debug-level so a source that
 					// legitimately meets redirects doesn't flood the log with warnings.
-					$this->logger->debug( 'Unfollowed redirect ({code}) from {from} to {to}', [
-						'code' => $code,
-						'from' => $url,
-						'to' => $next,
-					] );
+					$this->logger->debug(
+						'[{module}] Unfollowed redirect ({code}) from {from} to {to}',
+						$this->logContext( [ 'code' => $code, 'from' => $url, 'to' => $next ] )
+					);
 					return false;
 				}
 				$url = $next;
@@ -226,6 +229,17 @@ abstract class AbstractRepository {
 
 			return $body ?? $req->getContent();
 		}
+	}
+
+	/**
+	 * Adds the module that made the call to a log message's context, for the
+	 * "[{module}]" the message starts with. It is named in the message as well as the
+	 * context because MediaWiki's default logger writes only the message.
+	 */
+	private function logContext( array $context = [] ): array {
+		return $context + [
+			'module' => $this->options[ApiuntoLuaLibrary::MODULE] ?? ApiuntoLuaLibrary::NO_MODULE,
+		];
 	}
 
 	/**
