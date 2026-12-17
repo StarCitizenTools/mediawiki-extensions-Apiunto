@@ -5,7 +5,6 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\Apiunto;
 
 use MediaWiki\Config\ConfigException;
-use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
 use MediaWiki\Extension\Apiunto\Repositories\RepositoryFactory;
 use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LibraryBase;
 use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaError;
@@ -120,15 +119,11 @@ class ApiuntoLuaLibrary extends LibraryBase {
 	}
 
 	/**
-	 * Records the cache key in the page properties so the cached response can be purged.
-	 * The request URL is stored alongside it for display on action=info.
+	 * Records the cache key so the cached response can be purged. The request URL is recorded
+	 * alongside it for display on action=info. Once the page is parsed, ParserOutputHooks
+	 * stores what every fetch recorded in the page properties.
 	 */
 	private function writeCachePropertyKey( string $sourceName, string $cacheKey, string $url ): void {
-		$parserOutput = $this->getParser()->getOutput();
-
-		$entries = CacheManifest::decode( $parserOutput->getPageProperty( AbstractRepository::PROP_KEY ) );
-		$entries = CacheManifest::addEntry( $entries, $sourceName, $cacheKey, $url );
-
-		$parserOutput->setPageProperty( AbstractRepository::PROP_KEY, CacheManifest::encode( $entries ) );
+		CacheManifest::record( $this->getParser()->getOutput(), $sourceName, $cacheKey, $url );
 	}
 }
