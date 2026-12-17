@@ -25,6 +25,25 @@ class ApiuntoLuaLibrary extends LibraryBase {
 	private static array $requestCache = [];
 
 	/**
+	 * Request URLs already counted as expensive function calls in this parse.
+	 *
+	 * Scribunto keeps one engine, and so one instance of this library, per Parser and
+	 * destroys it when the parser's state is cleared (ParserClearState), which is also
+	 * when the parser resets its expensive function count. Under Parsoid, which expands
+	 * each #invoke separately, core's DataAccess reuses one Parser for all of a page's
+	 * #invokes and clears its state only when the page changes. Either way this lives
+	 * exactly as long as the count it guards. self::$requestCache lives for the whole
+	 * process, so in a job runner it would let a page fetch for free what an earlier
+	 * page fetched.
+	 *
+	 * Entries are only added once a count succeeds, so this holds at most
+	 * $wgExpensiveParserFunctionLimit URLs.
+	 *
+	 * @var array<string,true>
+	 */
+	private array $countedRequests = [];
+
+	/**
 	 * Registers the callable lua methods.
 	 */
 	#[\Override]
@@ -74,6 +93,10 @@ class ApiuntoLuaLibrary extends LibraryBase {
 
 		$cacheKey = $repository->makeCacheKey();
 
+		// Only after the arguments and source are validated: a call that throws above
+		// makes no request, so it is not counted.
+		$this->countExpensiveRequest( $repository->getRequestUrl() );
+
 		if ( isset( self::$requestCache[$cacheKey] ) ) {
 			$response = self::$requestCache[$cacheKey];
 			$logger->debug( 'Request cache HIT: {key}', [ 'key' => $cacheKey ] );
@@ -86,6 +109,27 @@ class ApiuntoLuaLibrary extends LibraryBase {
 		$this->writeCachePropertyKey( $sourceName, $cacheKey, $repository->getRequestUrl() );
 
 		return [ $response ];
+	}
+
+	/**
+	 * Counts a request against $wgExpensiveParserFunctionLimit the first time this parse
+	 * makes it. Each fetch can wait on the network for up to the source's timeout, which
+	 * Scribunto's CPU limit does not count.
+	 *
+	 * The count does not depend on whether the response is cached, so whether a page
+	 * renders does not depend on cache state. The URL is recorded only after the count
+	 * succeeds: a call refused at the limit and caught with pcall() is counted again when
+	 * retried, so the retry is refused too rather than getting through for free.
+	 *
+	 * @throws LuaError "too many expensive function calls" once the limit is exceeded.
+	 */
+	private function countExpensiveRequest( string $url ): void {
+		if ( isset( $this->countedRequests[$url] ) ) {
+			return;
+		}
+
+		$this->incrementExpensiveFunctionCount();
+		$this->countedRequests[$url] = true;
 	}
 
 	/**
