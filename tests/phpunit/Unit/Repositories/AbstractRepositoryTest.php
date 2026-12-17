@@ -9,6 +9,7 @@ use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
 use MediaWiki\Extension\Apiunto\Repositories\RawRepository;
 use MediaWiki\Http\HttpRequestFactory;
+use MediaWiki\Http\MWHttpRequest;
 use MediaWikiUnitTestCase;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
@@ -43,7 +44,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$status = $this->createMock( \StatusValue::class );
 		$status->method( 'isOK' )->willReturn( $ok );
 
-		$req = $this->createMock( \MWHttpRequest::class );
+		$req = $this->createMock( MWHttpRequest::class );
 		$req->method( 'execute' )->willReturn( $status );
 		$req->method( 'getContent' )->willReturn( $content );
 
@@ -67,7 +68,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 			$status = $this->createMock( \StatusValue::class );
 			$status->method( 'isOK' )->willReturn( $code < 400 );
 
-			$req = $this->createMock( \MWHttpRequest::class );
+			$req = $this->createMock( MWHttpRequest::class );
 			$req->method( 'execute' )->willReturn( $status );
 			$req->method( 'getStatus' )->willReturn( $code );
 			$req->method( 'getFinalUrl' )->willReturn( $response['location'] ?? '' );
@@ -421,12 +422,12 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	public function testReturnsStaleCachedValueWhenHttpFails(): void {
 		$ok = $this->createMock( \StatusValue::class );
 		$ok->method( 'isOK' )->willReturn( true );
-		$seed = $this->createMock( \MWHttpRequest::class );
+		$seed = $this->createMock( MWHttpRequest::class );
 		$seed->method( 'execute' )->willReturn( $ok );
 		$seed->method( 'getStatus' )->willReturn( 200 );
 		$seed->method( 'getContent' )->willReturn( 'stale-but-served' );
 
-		$broken = $this->createMock( \MWHttpRequest::class );
+		$broken = $this->createMock( MWHttpRequest::class );
 		$broken->method( 'execute' )->willThrowException( new \RuntimeException( 'network down' ) );
 
 		$factory = $this->createMock( HttpRequestFactory::class );

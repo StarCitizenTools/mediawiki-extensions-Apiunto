@@ -11,13 +11,14 @@ return [
 	'Apiunto.CachePurger' => static function ( MediaWikiServices $services ): CachePurger {
 		return new CachePurger(
 			$services->getConnectionProvider(),
-			$services->getMainWANObjectCache()
+			$services->getWANObjectCache(),
+			$services->getTitleFactory()
 		);
 	},
 
 	'Apiunto.CacheInfoResolver' => static function ( MediaWikiServices $services ): CacheInfoResolver {
 		return new CacheInfoResolver(
-			$services->getMainWANObjectCache(),
+			$services->getWANObjectCache(),
 			$services->getMainConfig()
 		);
 	},
@@ -26,7 +27,7 @@ return [
 		return new RepositoryFactory(
 			$services->getHttpRequestFactory(),
 			$services->getMainConfig(),
-			$services->getMainWANObjectCache()
+			$services->getWANObjectCache()
 		);
 	},
 ];
