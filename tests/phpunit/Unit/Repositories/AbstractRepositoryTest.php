@@ -26,6 +26,9 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	/** cacheDuration, in seconds, of the source used by the stale-content tests. */
 	private const STALE_TEST_TTL = 10;
 
+	/** What core's HttpRequestFactory::getUserAgent() returns by default on 1.47. */
+	private const string CORE_USER_AGENT = 'MediaWiki/1.47.0 (https://wiki.example)';
+
 	private function newCache(): WANObjectCache {
 		$cache = $this->createMock( WANObjectCache::class );
 		$cache->method( 'makeKey' )->willReturnCallback(
@@ -52,6 +55,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 
 		$factory = $this->createMock( HttpRequestFactory::class );
 		$factory->method( 'create' )->willReturn( $req );
+		$factory->method( 'getUserAgent' )->willReturn( self::CORE_USER_AGENT );
 		return $factory;
 	}
 
@@ -62,8 +66,14 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	 * @param array[] $responses Each: [ 'code' => int, 'location' => string, 'content' => string ]
 	 * @param string[] &$urls Receives the URL of each hop, in order.
 	 * @param array[] &$headers Receives the headers set on each hop, in order.
+	 * @param string $userAgent What the factory's getUserAgent() returns.
 	 */
-	private function newHopRequestFactory( array $responses, array &$urls, array &$headers ): HttpRequestFactory {
+	private function newHopRequestFactory(
+		array $responses,
+		array &$urls,
+		array &$headers,
+		string $userAgent = self::CORE_USER_AGENT
+	): HttpRequestFactory {
 		$reqs = [];
 		foreach ( $responses as $i => $response ) {
 			$code = $response['code'];
@@ -91,6 +101,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 				return $reqs[$hop++];
 			}
 		);
+		$factory->method( 'getUserAgent' )->willReturn( $userAgent );
 		return $factory;
 	}
 
@@ -107,6 +118,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 			new HashConfig( [ 'ApiuntoEnableCache' => $cacheEnabled ] ),
 			$cache ?? $this->newCache(),
 			$logger ?? new NullLogger(),
+			'3.0.1',
 			'ships',
 			$sourceConfig,
 			$options
@@ -311,6 +323,59 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	}
 
 	/**
+	 * Core's User-Agent is sent whole, because its comment holds
+	 * $wgHTTPUserAgentContact, which names the wiki, and Apiunto adds its own product
+	 * token after it.
+	 *
+	 * @dataProvider provideUserAgents
+	 */
+	public function testSendsCoreUserAgentWithApiuntoToken(
+		string $coreUserAgent,
+		string $version,
+		string $expected
+	): void {
+		$urls = [];
+		$headers = [];
+		$repo = new RawRepository(
+			$this->newHopRequestFactory( [ [ 'code' => 200, 'content' => '{}' ] ], $urls, $headers, $coreUserAgent ),
+			new HashConfig( [ 'ApiuntoEnableCache' => false ] ),
+			$this->newCache(),
+			new NullLogger(),
+			$version,
+			'ships',
+			[ 'baseUrl' => 'https://api.example' ],
+			[
+				ApiuntoLuaLibrary::IDENTIFIER => 'Aurora',
+				ApiuntoLuaLibrary::QUERY_PARAMS => [],
+			]
+		);
+
+		$repo->getRaw();
+
+		$this->assertSame( $expected, $headers[0]['User-Agent'] ?? null );
+	}
+
+	public static function provideUserAgents(): array {
+		return [
+			'contact left at its default, the server' => [
+				self::CORE_USER_AGENT,
+				'3.0.1',
+				'MediaWiki/1.47.0 (https://wiki.example) Apiunto/3.0.1',
+			],
+			'custom contact' => [
+				'MediaWiki/1.47.0 (https://farm.example/contact; noc@farm.example)',
+				'3.0.1',
+				'MediaWiki/1.47.0 (https://farm.example/contact; noc@farm.example) Apiunto/3.0.1',
+			],
+			'no version leaves out the token' => [
+				self::CORE_USER_AGENT,
+				'',
+				self::CORE_USER_AGENT,
+			],
+		];
+	}
+
+	/**
 	 * A repository with caching on, backed by a real cache on a mock clock so a test
 	 * can move past a response's cacheDuration.
 	 *
@@ -438,6 +503,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		// requiring it proves the expired response was refetched, not served as fresh.
 		$factory->expects( $this->exactly( 2 ) )->method( 'create' )
 			->willReturnOnConsecutiveCalls( $seed, $broken );
+		$factory->method( 'getUserAgent' )->willReturn( self::CORE_USER_AGENT );
 
 		// Both the catch block and the stale-serve path log a warning.
 		$logger = $this->createMock( LoggerInterface::class );

@@ -29,6 +29,7 @@ abstract class AbstractRepository {
 		private readonly Config $config,
 		private readonly WANObjectCache $cache,
 		private readonly LoggerInterface $logger,
+		private readonly string $extensionVersion,
 		protected readonly string $sourceName,
 		protected readonly array $sourceConfig,
 		protected array $options = []
@@ -147,7 +148,7 @@ abstract class AbstractRepository {
 			$req = $this->requestFactory->create( $url, [
 				'timeout' => $this->sourceConfig['timeout'] ?? 5,
 			], $caller );
-			$req->setHeader( 'User-Agent', 'MediaWiki/ext-apiunto-' . MW_VERSION );
+			$req->setHeader( 'User-Agent', $this->getUserAgent() );
 			// Every hop is on the configured origin (see isSameOrigin), so the token
 			// never travels anywhere but the host it was issued for.
 			if ( !empty( $this->sourceConfig['token'] ) ) {
@@ -182,6 +183,23 @@ abstract class AbstractRepository {
 
 			return $req->getContent();
 		}
+	}
+
+	/**
+	 * The User-Agent sent upstream: core's own, then an Apiunto product token, for
+	 * example "MediaWiki/1.47.0 (https://wiki.example) Apiunto/3.0.1".
+	 *
+	 * Core's comment holds $wgHTTPUserAgentContact, which defaults to the wiki's
+	 * canonical server. It is what lets an API operator tell which wiki the traffic
+	 * comes from, so core's header is kept whole.
+	 */
+	private function getUserAgent(): string {
+		$userAgent = $this->requestFactory->getUserAgent();
+		if ( $this->extensionVersion !== '' ) {
+			$userAgent .= ' Apiunto/' . $this->extensionVersion;
+		}
+
+		return $userAgent;
 	}
 
 	/**

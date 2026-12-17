@@ -34,7 +34,8 @@ return [
 			$services->getHttpRequestFactory(),
 			$services->getMainConfig(),
 			$services->getWANObjectCache(),
-			$services->get( 'Apiunto.Logger' )
+			$services->get( 'Apiunto.Logger' ),
+			$services->getExtensionRegistry()->getAllThings()['Apiunto']['version'] ?? ''
 		);
 	},
 ];
