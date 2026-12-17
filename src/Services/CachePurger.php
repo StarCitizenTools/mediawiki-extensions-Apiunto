@@ -4,10 +4,10 @@ declare( strict_types=1 );
 
 namespace MediaWiki\Extension\Apiunto\Services;
 
-use BatchRowIterator;
 use MediaWiki\Extension\Apiunto\CacheManifest;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
-use MediaWiki\Title\Title;
+use MediaWiki\Title\TitleFactory;
+use MediaWiki\Utils\BatchRowIterator;
 use Wikimedia\ObjectCache\WANObjectCache;
 use Wikimedia\Rdbms\IConnectionProvider;
 
@@ -15,23 +15,26 @@ class CachePurger {
 
 	public function __construct(
 		private readonly IConnectionProvider $dbProvider,
-		private readonly WANObjectCache $cache
+		private readonly WANObjectCache $cache,
+		private readonly TitleFactory $titleFactory
 	) {
 	}
 
 	public function purgeAll( callable $logger, bool $dryRun = false, int $batchSize = 150 ): void {
+		$dbr = $this->dbProvider->getReplicaDatabase();
 		$iterator = new BatchRowIterator(
-			$this->dbProvider->getReplicaDatabase(),
-			'page_props',
+			$dbr,
+			$dbr->newSelectQueryBuilder()
+				->from( 'page_props' )
+				->where( [ 'pp_propname' => AbstractRepository::PROP_KEY ] )
+				->caller( __METHOD__ ),
 			[ 'pp_page', 'pp_value' ],
 			$batchSize
 		);
-		$iterator->addConditions( [ 'pp_propname' => AbstractRepository::PROP_KEY ] );
-		$iterator->setCaller( __METHOD__ );
 
 		foreach ( $iterator as $batch ) {
 			foreach ( $batch as $row ) {
-				$title = Title::newFromID( $row->pp_page );
+				$title = $this->titleFactory->newFromID( $row->pp_page );
 				if ( !$title ) {
 					continue;
 				}
@@ -52,13 +55,12 @@ class CachePurger {
 
 	public function purgeByPageId( int $pageId, ?string $propertyValue = null ): void {
 		if ( $propertyValue === null ) {
-			$dbr = $this->dbProvider->getReplicaDatabase();
-			$propertyValue = $dbr->selectField(
-				'page_props',
-				'pp_value',
-				[ 'pp_page' => $pageId, 'pp_propname' => AbstractRepository::PROP_KEY ],
-				__METHOD__
-			);
+			$propertyValue = $this->dbProvider->getReplicaDatabase()->newSelectQueryBuilder()
+				->select( 'pp_value' )
+				->from( 'page_props' )
+				->where( [ 'pp_page' => $pageId, 'pp_propname' => AbstractRepository::PROP_KEY ] )
+				->caller( __METHOD__ )
+				->fetchField();
 		}
 
 		if ( !$propertyValue ) {

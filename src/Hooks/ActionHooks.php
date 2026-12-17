@@ -4,11 +4,11 @@ declare( strict_types=1 );
 
 namespace MediaWiki\Extension\Apiunto\Hooks;
 
+use MediaWiki\Actions\Hook\InfoActionHook;
 use MediaWiki\Extension\Apiunto\CacheManifest;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
 use MediaWiki\Extension\Apiunto\Services\CacheInfoFormatter;
 use MediaWiki\Extension\Apiunto\Services\CacheInfoResolver;
-use MediaWiki\Hook\InfoActionHook;
 use MediaWiki\Page\PageProps;
 
 class ActionHooks implements InfoActionHook {

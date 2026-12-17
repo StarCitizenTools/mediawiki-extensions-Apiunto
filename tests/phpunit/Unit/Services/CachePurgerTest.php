@@ -5,11 +5,13 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\Apiunto\Tests\Unit\Services;
 
 use MediaWiki\Extension\Apiunto\Services\CachePurger;
+use MediaWiki\Title\TitleFactory;
 use MediaWikiUnitTestCase;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
 use Wikimedia\Rdbms\IConnectionProvider;
 use Wikimedia\Rdbms\IReadableDatabase;
+use Wikimedia\Rdbms\SelectQueryBuilder;
 
 /**
  * @group Apiunto
@@ -39,7 +41,7 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 			[ 'source' => 'test', 'key' => $key, 'count' => 1 ],
 		] );
 
-		$purger = new CachePurger( $dbProvider, $wanCache );
+		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
 		$purger->purgeByPageId( 123, $propertyValue );
 
 		$this->assertFalse( $wanCache->get( $key ), 'value must be gone after purge' );
@@ -56,6 +58,9 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$this->assertSame( 'cached-response', $wanCache->get( $key ), 'precondition: value is cached' );
 
 		$replica = $this->createMock( IReadableDatabase::class );
+		$replica->method( 'newSelectQueryBuilder' )->willReturnCallback(
+			static fn () => new SelectQueryBuilder( $replica )
+		);
 		$replica->expects( $this->once() )
 			->method( 'selectField' )
 			->willReturn( json_encode( [
@@ -67,7 +72,7 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		// Purging must not delete the page property, so the primary database is never used.
 		$dbProvider->expects( $this->never() )->method( 'getPrimaryDatabase' );
 
-		$purger = new CachePurger( $dbProvider, $wanCache );
+		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
 		$purger->purgeByPageId( 123 );
 
 		$this->assertFalse( $wanCache->get( $key ), 'value must be gone after purge via page_props lookup' );
@@ -85,7 +90,7 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$dbProvider = $this->createMock( IConnectionProvider::class );
 		$dbProvider->expects( $this->never() )->method( 'getPrimaryDatabase' );
 
-		$purger = new CachePurger( $dbProvider, $wanCache );
+		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
 		$purger->purgeByPageId( 123, 'not valid json' );
 
 		$this->assertSame( 'cached-response', $wanCache->get( $key ), 'nothing should be purged' );
@@ -107,7 +112,7 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 			[ 'source' => 'test', 'key' => $key, 'count' => 1 ],
 		] );
 
-		$purger = new CachePurger( $dbProvider, $wanCache );
+		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
 		$purger->purgeByPageId( 123, $propertyValue );
 
 		$this->assertFalse( $wanCache->get( $key ), 'the valid entry must still be purged' );

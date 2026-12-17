@@ -71,15 +71,12 @@ abstract class AbstractRepository {
 			$ttl,
 			$callback,
 			// WANObjectCache otherwise stores a response for exactly $ttl, so it is gone by
-			// the time a refresh fails and serveStale() has nothing to serve. MediaWiki up
-			// to 1.47 extends storage with "staleTTL"; 1.48 removed it in favour of
-			// "lockTSE", which also lets one request refresh an expired response while
-			// concurrent ones get the stale copy instead of all hitting the upstream.
-			// Skipped for a TTL of 0 (indefinite), which 1.43 would cap at STALE_RETENTION.
-			$ttl > 0 ? [
-				'staleTTL' => self::STALE_RETENTION,
-				'lockTSE' => self::STALE_RETENTION,
-			] : []
+			// the time a refresh fails and serveStale() has nothing to serve. "lockTSE"
+			// keeps it stored for STALE_RETENTION past $ttl, and lets one request refresh
+			// an expired response while concurrent ones get the stale copy instead of all
+			// hitting the upstream. Skipped for a TTL of 0 (indefinite): such a response
+			// never expires, so there is nothing to keep past expiry.
+			$ttl > 0 ? [ 'lockTSE' => self::STALE_RETENTION ] : []
 		);
 
 		wfDebugLog( 'Apiunto', sprintf(
