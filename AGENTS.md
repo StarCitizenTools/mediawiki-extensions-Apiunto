@@ -2,7 +2,7 @@
 
 ## Overview
 
-Apiunto is a MediaWiki extension (requires MW 1.43+, PHP 8.1+) that exposes a Scribunto (Lua) library for fetching data from configured REST APIs. PHP handles request execution, response caching via `WANObjectCache`, and cache purging; Lua templates call `mw.ext.Apiunto.fetch( source, endpoint )` to consume the data. Scribunto is a hard dependency.
+Apiunto is a MediaWiki extension (requires MW 1.47+, PHP 8.3+) that exposes a Scribunto (Lua) library for fetching data from configured REST APIs. PHP handles request execution, response caching via `WANObjectCache`, and cache purging; Lua templates call `mw.ext.Apiunto.fetch( source, endpoint )` to consume the data. Scribunto is a hard dependency.
 
 Key pieces:
 
