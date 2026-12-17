@@ -45,7 +45,8 @@
 		"PurgeHooks": {
 			"class": "MediaWiki\\Extension\\Apiunto\\Hooks\\PurgeHooks",
 			"services": [
-				"Apiunto.CachePurger"
+				"Apiunto.CachePurger",
+				"Apiunto.Logger"
 			]
 		},
 		"ScribuntoHooks": {

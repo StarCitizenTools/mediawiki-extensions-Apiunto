@@ -11,6 +11,8 @@ use MediaWiki\Extension\Apiunto\Repositories\RawRepository;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\Http\MWHttpRequest;
 use MediaWikiUnitTestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
 
@@ -97,12 +99,14 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		array $options,
 		?HttpRequestFactory $factory = null,
 		?WANObjectCache $cache = null,
-		bool $cacheEnabled = false
+		bool $cacheEnabled = false,
+		?LoggerInterface $logger = null
 	): RawRepository {
 		return new RawRepository(
 			$factory ?? $this->createMock( HttpRequestFactory::class ),
 			new HashConfig( [ 'ApiuntoEnableCache' => $cacheEnabled ] ),
 			$cache ?? $this->newCache(),
+			$logger ?? new NullLogger(),
 			'ships',
 			$sourceConfig,
 			$options
@@ -312,8 +316,13 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 	 *
 	 * @param HttpRequestFactory $factory
 	 * @param float &$mockTime Set to the clock's starting time; advance it to move the clock.
+	 * @param LoggerInterface|null $logger
 	 */
-	private function newStaleRepo( HttpRequestFactory $factory, float &$mockTime ): RawRepository {
+	private function newStaleRepo(
+		HttpRequestFactory $factory,
+		float &$mockTime,
+		?LoggerInterface $logger = null
+	): RawRepository {
 		$mockTime = microtime( true );
 		$cache = $this->newRealCache();
 		$cache->setMockTime( $mockTime );
@@ -326,7 +335,8 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 			],
 			$factory,
 			$cache,
-			true
+			true,
+			$logger
 		);
 	}
 
@@ -353,26 +363,21 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$urls = [];
 		$headers = [];
 		$mockTime = 0.0;
+		$logger = $this->createMock( LoggerInterface::class );
+		$logger->expects( $this->atLeastOnce() )->method( 'warning' );
 		$repo = $this->newStaleRepo(
 			$this->newHopRequestFactory(
 				[ [ 'code' => 200, 'content' => 'stale-but-served' ], [ 'code' => 503 ] ],
 				$urls,
 				$headers
 			),
-			$mockTime
+			$mockTime,
+			$logger
 		);
 
 		$this->seedAndExpire( $repo, $mockTime );
 
-		$raw = null;
-		$this->expectPHPError(
-			E_USER_WARNING,
-			static function () use ( $repo, &$raw ) {
-				$raw = $repo->getRaw();
-			}
-		);
-
-		$this->assertSame( 'stale-but-served', $raw );
+		$this->assertSame( 'stale-but-served', $repo->getRaw() );
 		$this->assertCount( 2, $urls, 'the expired response is refetched before falling back' );
 	}
 
@@ -385,6 +390,8 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$urls = [];
 		$headers = [];
 		$mockTime = 0.0;
+		$logger = $this->createMock( LoggerInterface::class );
+		$logger->expects( $this->atLeast( 2 ) )->method( 'warning' );
 		$repo = $this->newStaleRepo(
 			$this->newHopRequestFactory(
 				[
@@ -395,19 +402,15 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 				$urls,
 				$headers
 			),
-			$mockTime
+			$mockTime,
+			$logger
 		);
 
 		$this->seedAndExpire( $repo, $mockTime );
 
 		$results = [];
 		foreach ( [ 0, 1 ] as $_ ) {
-			$this->expectPHPError(
-				E_USER_WARNING,
-				static function () use ( $repo, &$results ) {
-					$results[] = $repo->getRaw();
-				}
-			);
+			$results[] = $repo->getRaw();
 		}
 
 		$this->assertSame( [ 'stale-but-served', 'stale-but-served' ], $results );
@@ -436,22 +439,16 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$factory->expects( $this->exactly( 2 ) )->method( 'create' )
 			->willReturnOnConsecutiveCalls( $seed, $broken );
 
+		// Both the catch block and the stale-serve path log a warning.
+		$logger = $this->createMock( LoggerInterface::class );
+		$logger->expects( $this->atLeastOnce() )->method( 'warning' );
+
 		$mockTime = 0.0;
-		$repo = $this->newStaleRepo( $factory, $mockTime );
+		$repo = $this->newStaleRepo( $factory, $mockTime, $logger );
 
 		$this->seedAndExpire( $repo, $mockTime );
 
-		// Both the catch block and the stale-serve path emit E_USER_WARNING via
-		// wfLogWarning(); the suite converts warnings to exceptions, so capture them.
-		$raw = null;
-		$this->expectPHPError(
-			E_USER_WARNING,
-			static function () use ( $repo, &$raw ) {
-				$raw = $repo->getRaw();
-			}
-		);
-
-		$this->assertSame( 'stale-but-served', $raw );
+		$this->assertSame( 'stale-but-served', $repo->getRaw() );
 	}
 
 	/**

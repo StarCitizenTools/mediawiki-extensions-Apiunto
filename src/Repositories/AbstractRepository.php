@@ -8,6 +8,7 @@ use Exception;
 use MediaWiki\Config\Config;
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
 use MediaWiki\Http\HttpRequestFactory;
+use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
 
 abstract class AbstractRepository {
@@ -27,6 +28,7 @@ abstract class AbstractRepository {
 		protected readonly HttpRequestFactory $requestFactory,
 		private readonly Config $config,
 		private readonly WANObjectCache $cache,
+		private readonly LoggerInterface $logger,
 		protected readonly string $sourceName,
 		protected readonly array $sourceConfig,
 		protected array $options = []
@@ -41,13 +43,15 @@ abstract class AbstractRepository {
 		$caller = __METHOD__;
 		$callback = function ( $oldValue, &$ttl ) use ( &$cacheMiss, $caller ) {
 			$cacheMiss = true;
-			wfDebugLog( 'Apiunto', 'Retrieving Data from API' );
+			$this->logger->debug( 'Retrieving Data from API' );
 
 			try {
 				$content = $this->fetch( $caller );
 			} catch ( Exception $e ) {
-				wfLogWarning( sprintf( '[Apiunto] Error retrieving API data: %s', $e->getMessage() ) );
-				wfDebugLog( 'Apiunto', sprintf( 'Error retrieving API data: %s', $e->getMessage() ) );
+				$this->logger->warning( 'Error retrieving API data: {message}', [
+					'message' => $e->getMessage(),
+					'exception' => $e,
+				] );
 				$content = false;
 			}
 
@@ -59,7 +63,7 @@ abstract class AbstractRepository {
 		};
 
 		if ( $this->config->get( 'ApiuntoEnableCache' ) !== true ) {
-			wfDebugLog( 'Apiunto', 'Object cache is disabled' );
+			$this->logger->debug( 'Object cache is disabled' );
 			$discardedTtl = 0;
 			return (string)$callback( false, $discardedTtl );
 		}
@@ -79,10 +83,10 @@ abstract class AbstractRepository {
 			$ttl > 0 ? [ 'lockTSE' => self::STALE_RETENTION ] : []
 		);
 
-		wfDebugLog( 'Apiunto', sprintf(
-			$cacheMiss ? 'Object cache MISS: %s' : 'Object cache HIT: %s',
-			$key
-		) );
+		$this->logger->debug(
+			$cacheMiss ? 'Object cache MISS: {key}' : 'Object cache HIT: {key}',
+			[ 'key' => $key ]
+		);
 
 		if ( $value === false ) {
 			return 'Could not retrieve API Data';
@@ -117,8 +121,7 @@ abstract class AbstractRepository {
 		// the next request tries again.
 		$ttl = WANObjectCache::TTL_UNCACHEABLE;
 
-		wfLogWarning( sprintf( '[Apiunto] Returning stale content for key %s', $this->makeCacheKey() ) );
-		wfDebugLog( 'Apiunto', sprintf( 'Returning stale content for key %s', $this->makeCacheKey() ) );
+		$this->logger->warning( 'Returning stale content for key {key}', [ 'key' => $this->makeCacheKey() ] );
 
 		return $oldValue;
 	}
@@ -161,8 +164,12 @@ abstract class AbstractRepository {
 				if ( $hop >= $maxHops || $next === $url || !$this->isSameOrigin( $next ) ) {
 					// A response condition, not an exception: request() turns the false
 					// into the caller-visible error string. Debug-level so a source that
-					// legitimately meets redirects doesn't flood the warning channel.
-					wfDebugLog( 'Apiunto', sprintf( 'Unfollowed redirect (%d) from %s to %s', $code, $url, $next ) );
+					// legitimately meets redirects doesn't flood the log with warnings.
+					$this->logger->debug( 'Unfollowed redirect ({code}) from {from} to {to}', [
+						'code' => $code,
+						'from' => $url,
+						'to' => $next,
+					] );
 					return false;
 				}
 				$url = $next;

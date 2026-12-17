@@ -10,6 +10,7 @@ use MediaWiki\Extension\Apiunto\Repositories\RepositoryFactory;
 use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LibraryBase;
 use MediaWiki\Extension\Scribunto\Engines\LuaCommon\LuaError;
 use MediaWiki\MediaWikiServices;
+use Psr\Log\LoggerInterface;
 
 /**
  * Methods callable by LUA
@@ -49,8 +50,9 @@ class ApiuntoLuaLibrary extends LibraryBase {
 	 * @throws LuaError If arguments are invalid.
 	 */
 	public function getRaw(): array {
+		$logger = $this->getLogger();
 		[ 'source' => $sourceName, 'identifier' => $identifier, 'query' => $queryParams ] =
-			LuaArguments::parse( func_get_args() );
+			LuaArguments::parse( func_get_args(), $logger );
 
 		$sources = $this->getConfigValue( 'ApiuntoSources' );
 		if ( !isset( $sources[$sourceName] ) ) {
@@ -73,11 +75,11 @@ class ApiuntoLuaLibrary extends LibraryBase {
 
 		if ( isset( self::$requestCache[$cacheKey] ) ) {
 			$response = self::$requestCache[$cacheKey];
-			wfDebugLog( 'Apiunto', sprintf( 'Request cache HIT: %s', $cacheKey ) );
+			$logger->debug( 'Request cache HIT: {key}', [ 'key' => $cacheKey ] );
 		} else {
 			$response = $repository->getRaw();
 			self::$requestCache[$cacheKey] = $response;
-			wfDebugLog( 'Apiunto', sprintf( 'Request cache MISS: %s', $cacheKey ) );
+			$logger->debug( 'Request cache MISS: {key}', [ 'key' => $cacheKey ] );
 		}
 
 		$this->writeCachePropertyKey( $sourceName, $cacheKey, $repository->getRequestUrl() );
@@ -94,8 +96,11 @@ class ApiuntoLuaLibrary extends LibraryBase {
 			$value = MediaWikiServices::getInstance()->getMainConfig()->get( $key );
 		} catch ( ConfigException $e ) {
 			if ( $default === null ) {
-				wfLogWarning( sprintf( 'Could not get config for "$wg%s". %s', $key,
-					$e->getMessage() ) );
+				$this->getLogger()->warning( 'Could not get config for "$wg{key}". {message}', [
+					'key' => $key,
+					'message' => $e->getMessage(),
+					'exception' => $e,
+				] );
 				$value = null;
 			} else {
 				$value = $default;
@@ -103,6 +108,14 @@ class ApiuntoLuaLibrary extends LibraryBase {
 		}
 
 		return $value;
+	}
+
+	/**
+	 * The library is constructed by Scribunto, which passes only the engine, so the
+	 * logger is looked up rather than injected.
+	 */
+	private function getLogger(): LoggerInterface {
+		return MediaWikiServices::getInstance()->get( 'Apiunto.Logger' );
 	}
 
 	/**

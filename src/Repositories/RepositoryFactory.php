@@ -6,6 +6,7 @@ namespace MediaWiki\Extension\Apiunto\Repositories;
 
 use MediaWiki\Config\Config;
 use MediaWiki\Http\HttpRequestFactory;
+use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
 
 /**
@@ -16,7 +17,8 @@ class RepositoryFactory {
 	public function __construct(
 		private readonly HttpRequestFactory $requestFactory,
 		private readonly Config $config,
-		private readonly WANObjectCache $cache
+		private readonly WANObjectCache $cache,
+		private readonly LoggerInterface $logger
 	) {
 	}
 
@@ -38,6 +40,7 @@ class RepositoryFactory {
 			$this->requestFactory,
 			$this->config,
 			$this->cache,
+			$this->logger,
 			$sourceName,
 			$sourceConfig,
 			$options
