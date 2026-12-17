@@ -21,11 +21,14 @@ declare( strict_types=1 );
 
 namespace MediaWiki\Extension\Apiunto\Tests\Integration;
 
+use MediaWiki\Content\Content;
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
 use MediaWiki\Extension\Apiunto\CacheManifest;
+use MediaWiki\Extension\Apiunto\Hooks\ParserOutputHooks;
 use MediaWiki\Extension\Apiunto\Hooks\ScribuntoHooks;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
 use MediaWiki\Parser\ParserOutput;
+use MediaWiki\Title\Title;
 use MediaWikiIntegrationTestCase;
 
 /**
@@ -55,8 +58,12 @@ class ApiuntoLuaIntegrationTest extends MediaWikiIntegrationTestCase {
 
 	public function testCacheManifestRoundTripsThroughParserOutput(): void {
 		$parserOutput = new ParserOutput();
-		$entries = CacheManifest::addEntry( [], 'testsource', 'ext:apiuntocache:abc', 'https://api.example/v1/thing' );
-		$parserOutput->setPageProperty( AbstractRepository::PROP_KEY, CacheManifest::encode( $entries ) );
+		CacheManifest::record( $parserOutput, 'testsource', 'ext:apiuntocache:abc', 'https://api.example/v1/thing' );
+		( new ParserOutputHooks() )->onContentAlterParserOutput(
+			$this->createMock( Content::class ),
+			$this->createMock( Title::class ),
+			$parserOutput
+		);
 
 		$decoded = CacheManifest::decode( $parserOutput->getPageProperty( AbstractRepository::PROP_KEY ) );
 

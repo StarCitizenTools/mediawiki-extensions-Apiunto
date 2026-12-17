@@ -22,6 +22,7 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\Apiunto\Tests\Unit;
 
 use MediaWiki\Extension\Apiunto\CacheManifest;
+use MediaWiki\Parser\ParserOutput;
 use MediaWikiUnitTestCase;
 
 /**
@@ -43,23 +44,61 @@ class CacheManifestTest extends MediaWikiUnitTestCase {
 		$this->assertSame( $entries, CacheManifest::decode( CacheManifest::encode( $entries ) ) );
 	}
 
-	public function testAddEntryAppendsNewKey(): void {
-		$result = CacheManifest::addEntry( [], 'src', 'key1', 'http://u' );
+	public function testRecordCountsRepeatedFetchesInOneParserOutput(): void {
+		// The legacy parser parses the whole page into one ParserOutput.
+		$output = new ParserOutput();
+		CacheManifest::record( $output, 'src', 'key1', 'http://one' );
+		CacheManifest::record( $output, 'src', 'key2', 'http://two' );
+		CacheManifest::record( $output, 'src', 'key1', 'http://one' );
+
 		$this->assertSame(
-			[ [ 'source' => 'src', 'key' => 'key1', 'url' => 'http://u', 'count' => 1 ] ],
-			$result
+			[
+				[ 'source' => 'src', 'key' => 'key1', 'url' => 'http://one', 'count' => 2 ],
+				[ 'source' => 'src', 'key' => 'key2', 'url' => 'http://two', 'count' => 1 ],
+			],
+			CacheManifest::fromParserOutput( $output )
 		);
 	}
 
-	public function testAddEntryIncrementsExistingKeyAndPreservesSiblings(): void {
-		$entries = [
-			[ 'source' => 'other', 'key' => 'keep', 'url' => 'http://keep', 'count' => 1 ],
-			[ 'source' => 'src', 'key' => 'key1', 'url' => 'http://u', 'count' => 1 ],
-		];
-		$result = CacheManifest::addEntry( $entries, 'ignored', 'key1', 'http://ignored' );
-		$this->assertSame( 2, $result[1]['count'], 'count incremented' );
-		$this->assertSame( 'src', $result[1]['source'], 'original source preserved' );
-		$this->assertSame( 'http://u', $result[1]['url'], 'original url preserved' );
-		$this->assertSame( $entries[0], $result[0], 'sibling untouched' );
+	public function testRecordedEntriesSurviveMergingEachInvokesParserOutput(): void {
+		// Parsoid parses each #invoke into a fresh ParserOutput and merges it into the page's
+		// with collectMetadata(), which keeps only the last value of a page property.
+		$page = new ParserOutput();
+		foreach ( [ [ 'key1', 'http://one' ], [ 'key2', 'http://two' ], [ 'key1', 'http://one' ] ] as [ $key, $url ] ) {
+			$invoke = new ParserOutput();
+			CacheManifest::record( $invoke, 'src', $key, $url );
+			$invoke->collectMetadata( $page );
+		}
+
+		$this->assertSame(
+			[
+				[ 'source' => 'src', 'key' => 'key1', 'url' => 'http://one', 'count' => 2 ],
+				[ 'source' => 'src', 'key' => 'key2', 'url' => 'http://two', 'count' => 1 ],
+			],
+			CacheManifest::fromParserOutput( $page )
+		);
+	}
+
+	public function testFromParserOutputKeepsTheFirstSourceOfASharedKey(): void {
+		$output = new ParserOutput();
+		CacheManifest::record( $output, 'first', 'key1', 'http://one' );
+		CacheManifest::record( $output, 'second', 'key1', 'http://one' );
+
+		$this->assertSame(
+			[ [ 'source' => 'first', 'key' => 'key1', 'url' => 'http://one', 'count' => 2 ] ],
+			CacheManifest::fromParserOutput( $output )
+		);
+	}
+
+	public function testRecordKeepsTheKeyOfAUrlWithInvalidUtf8(): void {
+		$output = new ParserOutput();
+		CacheManifest::record( $output, 'src', 'key1', "http://one/\xff" );
+
+		$entries = CacheManifest::fromParserOutput( $output );
+		$this->assertSame( [ 'key1' ], array_column( $entries, 'key' ) );
+	}
+
+	public function testFromParserOutputIsEmptyWhenNothingWasRecorded(): void {
+		$this->assertSame( [], CacheManifest::fromParserOutput( new ParserOutput() ) );
 	}
 }

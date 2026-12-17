@@ -42,6 +42,9 @@
 				"Apiunto.CacheInfoResolver"
 			]
 		},
+		"ParserOutputHooks": {
+			"class": "MediaWiki\\Extension\\Apiunto\\Hooks\\ParserOutputHooks"
+		},
 		"PurgeHooks": {
 			"class": "MediaWiki\\Extension\\Apiunto\\Hooks\\PurgeHooks",
 			"services": [
@@ -55,6 +58,7 @@
 	},
 	"Hooks": {
 		"ArticlePurge": "PurgeHooks",
+		"ContentAlterParserOutput": "ParserOutputHooks",
 		"InfoAction": "ActionHooks",
 		"ScribuntoExternalLibraries": "ScribuntoHooks"
 	},

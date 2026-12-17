@@ -9,7 +9,7 @@ Key pieces:
 - `src/ApiuntoLuaLibrary.php` — registers Lua callbacks (entry point from Scribunto)
 - `src/Repositories/` — HTTP fetch + cache layer
 - `src/Services/CachePurger.php` — invalidates cached responses
-- `src/Hooks/` — `ArticlePurge`, `InfoAction`, and `ScribuntoExternalLibraries` hook handlers
+- `src/Hooks/` — `ArticlePurge`, `ContentAlterParserOutput`, `InfoAction`, and `ScribuntoExternalLibraries` hook handlers
 - `maintenance/purgeCache.php` — CLI script for bulk cache purging
 - API sources are configured via `$wgApiuntoSources` in `LocalSettings.php`
 
