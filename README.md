@@ -39,7 +39,8 @@ $wgApiuntoSources = [
 | Key | Default | Description |
 | --- | --- | --- |
 | `baseUrl` | required | URL that `fetch()` paths are appended to. |
-| `token` | none | API token, sent as `Authorization: Bearer <token>`. |
+| `token` | none | API token, sent as `Authorization: Bearer <token>` unless `tokenHeader` is set. |
+| `tokenHeader` | none | Header to send `token` in, without the `Bearer` prefix, for APIs that take a key in a header of their own, such as `X-Goog-Api-Key`. |
 | `timeout` | `5` | Request timeout, in seconds. |
 | `cacheDuration` | `86400` | How long to cache each response, in seconds. `0` means no expiry. |
 | `followRedirects` | `false` | Follow up to 3 redirects, only to the same scheme, host and port as `baseUrl`. Otherwise a redirect fails the fetch. |

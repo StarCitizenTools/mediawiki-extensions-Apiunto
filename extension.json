@@ -30,7 +30,7 @@
 	"config": {
 		"ApiuntoSources": {
 			"value": [],
-			"description": "An array of API sources. Each source has a baseUrl, token, timeout, and cacheDuration."
+			"description": "An array of API sources. Each source has a baseUrl, token, tokenHeader, timeout, and cacheDuration."
 		},
 		"ApiuntoAllowedDomains": {
 			"value": [],
