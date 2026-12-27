@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.1.0](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/compare/v4.0.0...v4.1.0) (2026-12-27)
+
+
+### Features
+
+* add a tokenHeader source option ([ee969b3](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/ee969b3b5d96411a602489f91f72e298e8dce9ae))
+
 ## [4.0.0](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/compare/v3.0.1...v4.0.0) (2026-12-17)
 
 
