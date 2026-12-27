@@ -314,6 +314,22 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$this->assertSame( 'Bearer secret', $headers[1]['Authorization'] ?? null );
 	}
 
+	public function testSendsTokenAsIsInTokenHeader(): void {
+		$urls = [];
+		$headers = [];
+		$repo = $this->newRedirectRepo(
+			[ 'baseUrl' => 'https://api.example', 'token' => 'secret', 'tokenHeader' => 'X-Api-Key' ],
+			[ [ 'code' => 200, 'content' => '{}' ] ],
+			$urls,
+			$headers
+		);
+
+		$repo->getRaw();
+
+		$this->assertSame( 'secret', $headers[0]['X-Api-Key'] ?? null );
+		$this->assertArrayNotHasKey( 'Authorization', $headers[0] );
+	}
+
 	/**
 	 * @dataProvider provideUserAgents
 	 */

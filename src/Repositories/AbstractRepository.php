@@ -139,7 +139,12 @@ abstract class AbstractRepository {
 			$req->setHeader( 'User-Agent', $this->getUserAgent() );
 			// Every hop stays on the baseUrl's origin, so the token goes nowhere else.
 			if ( !empty( $this->sourceConfig['token'] ) ) {
-				$req->setHeader( 'Authorization', 'Bearer ' . $this->sourceConfig['token'] );
+				$token = (string)$this->sourceConfig['token'];
+				if ( !empty( $this->sourceConfig['tokenHeader'] ) ) {
+					$req->setHeader( $this->sourceConfig['tokenHeader'], $token );
+				} else {
+					$req->setHeader( 'Authorization', 'Bearer ' . $token );
+				}
 			}
 
 			// Accepting fewer bytes than given aborts the transfer. $oversized, not the Status,
