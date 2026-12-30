@@ -8,6 +8,7 @@ use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\Apiunto\CacheManifest;
 use MediaWiki\Extension\Apiunto\Hooks\ActionHooks;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
+use MediaWiki\Extension\Apiunto\Tests\PurgeAssertionsTrait;
 use MediaWiki\Extension\Apiunto\Tests\RequiresLuaTrait;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\WikiPage;
@@ -29,6 +30,7 @@ use Wikimedia\ObjectCache\WANObjectCache;
  */
 class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 	use MockHttpTrait;
+	use PurgeAssertionsTrait;
 	use RequiresLuaTrait;
 
 	private const string BASE_URL = 'https://api.example.test/';
@@ -117,21 +119,12 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 		$page = $this->editPageWithInvokes( $useParsoid );
 		$keys = $this->expectedKeys();
 		$cache = $this->getServiceContainer()->getMainWANObjectCache();
-		$mockTime = microtime( true );
-		$cache->setMockTime( $mockTime );
-		foreach ( $keys as $key ) {
-			$cache->getCheckKeyTime( $key );
-			$cache->set( $key, 'cached-response', 3600 );
-		}
-		// Check keys hold whole seconds, so a purge must come at least one later to count.
-		$mockTime += 1;
+		$this->seedResponses( $cache, $keys );
 
 		$page->doPurge();
 
 		foreach ( $keys as $key ) {
-			$curTTL = null;
-			$cache->get( $key, $curTTL, [ $key ] );
-			$this->assertLessThan( 0, $curTTL, "$key is purged" );
+			$this->assertPurgedButKept( $cache, $key );
 		}
 	}
 
@@ -142,22 +135,13 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 		$this->editPageWithInvokes( $useParsoid );
 		$keys = $this->expectedKeys();
 		$cache = $this->getServiceContainer()->getMainWANObjectCache();
-		$mockTime = microtime( true );
-		$cache->setMockTime( $mockTime );
-		foreach ( $keys as $key ) {
-			$cache->getCheckKeyTime( $key );
-			$cache->set( $key, 'cached-response', 3600 );
-		}
-		// Check keys hold whole seconds, so a purge must come at least one later to count.
-		$mockTime += 1;
+		$this->seedResponses( $cache, $keys );
 
 		$this->getServiceContainer()->get( 'Apiunto.CachePurger' )->purgeAll( static function () {
 		} );
 
 		foreach ( $keys as $key ) {
-			$curTTL = null;
-			$cache->get( $key, $curTTL, [ $key ] );
-			$this->assertLessThan( 0, $curTTL, "$key is purged" );
+			$this->assertPurgedButKept( $cache, $key );
 		}
 	}
 

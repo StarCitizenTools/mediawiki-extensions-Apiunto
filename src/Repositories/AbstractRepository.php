@@ -18,8 +18,6 @@ abstract class AbstractRepository {
 	private const int DEFAULT_CACHE_DURATION = 86400;
 	/** How long past cacheDuration a response is kept, for serveStale(). */
 	private const int DEFAULT_STALE_DURATION = 86400;
-	/** How long after a purge, in seconds, no render may skip the refetch. */
-	private const int PURGE_GRACE = 60;
 	private const int MAX_REDIRECTS = 3;
 	private const array DEFAULT_PORTS = [ 'http' => 80, 'https' => 443 ];
 
@@ -40,54 +38,48 @@ abstract class AbstractRepository {
 
 	/** The response body, or an error string if the fetch failed. */
 	protected function request(): string {
-		$cacheMiss = false;
-		$caller = __METHOD__;
-		$fallbackEnd = INF;
-		$callback = function ( $oldValue, &$ttl ) use ( &$cacheMiss, $caller, &$fallbackEnd ) {
-			$cacheMiss = true;
-			$this->logger->debug( '[{module}] Retrieving Data from API', $this->logContext() );
-
-			try {
-				$content = $this->fetch( $caller );
-			} catch ( Exception $e ) {
-				$this->logger->warning( '[{module}] Error retrieving API data: {message}', $this->logContext( [
-					'message' => $e->getMessage(),
-					'exception' => $e,
-				] ) );
-				$content = false;
-			}
-
-			if ( $content !== false ) {
-				return $content;
-			}
-
-			return ConvertibleTimestamp::time() < $fallbackEnd ? $this->serveStale( $oldValue, $ttl ) : false;
-		};
-
 		if ( $this->config->get( 'ApiuntoEnableCache' ) !== true ) {
 			$this->logger->debug( '[{module}] Object cache is disabled', $this->logContext() );
-			$discardedTtl = 0;
-			return (string)$callback( false, $discardedTtl );
+			return (string)$this->tryFetch();
 		}
 
 		$key = $this->makeCacheKey();
-		$ttl = $this->sourceConfig['cacheDuration'] ?? self::DEFAULT_CACHE_DURATION;
+		$cacheDuration = $this->sourceConfig['cacheDuration'] ?? self::DEFAULT_CACHE_DURATION;
 		$staleDuration = (int)( $this->sourceConfig['staleDuration'] ?? self::DEFAULT_STALE_DURATION );
 		$purgeTime = $this->cache->getCheckKeyTime( $key );
-		if ( $ttl <= 0 ) {
-			// The cache never deletes this response, so its time as a fallback is counted here.
-			$fallbackEnd = $purgeTime + $staleDuration;
-		}
+		$cacheMiss = false;
+		$value = $this->cache->getWithSetCallback(
+			$key,
+			$cacheDuration,
+			function ( $oldValue, &$ttl, &$setOpts, $oldAsOf )
+				use ( &$cacheMiss, $cacheDuration, $staleDuration, $purgeTime )
+			{
+				$cacheMiss = true;
+				$content = $this->tryFetch();
+				if ( $content !== false ) {
+					return $content;
+				}
 
-		// Without staleTTL a response is gone once $ttl ends, leaving serveStale() nothing.
-		$cacheOptions = [ 'checkKeys' => [ $key ], 'staleTTL' => $staleDuration ];
-		if ( ConvertibleTimestamp::time() - $purgeTime > self::PURGE_GRACE ) {
-			// While one request refetches, the others use the old response, so a source that hangs
-			// doesn't hold them all up. Not after a purge: they would save the old data to the
-			// parser cache.
-			$cacheOptions['lockTSE'] = $staleDuration;
-		}
-		$value = $this->cache->getWithSetCallback( $key, $ttl, $callback, $cacheOptions );
+				// The cache never deletes a response without an expiry, so its time as a fallback
+				// is counted from the purge.
+				if ( $cacheDuration <= 0 && $oldAsOf < $purgeTime
+					&& ConvertibleTimestamp::time() >= $purgeTime + $staleDuration
+				) {
+					return false;
+				}
+
+				return $this->serveStale( $oldValue, $ttl );
+			},
+			[
+				// While one request refetches an expired response, the others use the old one, so a
+				// source that hangs doesn't hold them all up. This also keeps the response for
+				// serveStale() once it has expired.
+				'lockTSE' => $staleDuration,
+				// A purged response is only for serveStale(). Others using it during a refetch would
+				// save the old data to the parser cache.
+				'minAsOf' => $purgeTime,
+			]
+		);
 
 		$this->logger->debug(
 			$cacheMiss ? '[{module}] Object cache MISS: {key}' : '[{module}] Object cache HIT: {key}',
@@ -99,6 +91,20 @@ abstract class AbstractRepository {
 		}
 
 		return (string)$value;
+	}
+
+	private function tryFetch(): string|false {
+		$this->logger->debug( '[{module}] Retrieving Data from API', $this->logContext() );
+
+		try {
+			return $this->fetch( __METHOD__ );
+		} catch ( Exception $e ) {
+			$this->logger->warning( '[{module}] Error retrieving API data: {message}', $this->logContext( [
+				'message' => $e->getMessage(),
+				'exception' => $e,
+			] ) );
+			return false;
+		}
 	}
 
 	/**

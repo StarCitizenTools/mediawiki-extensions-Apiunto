@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\Apiunto\Tests\Unit\Services;
 
 use MediaWiki\Extension\Apiunto\Services\CachePurger;
+use MediaWiki\Extension\Apiunto\Tests\PurgeAssertionsTrait;
 use MediaWiki\Title\TitleFactory;
 use MediaWikiUnitTestCase;
 use Wikimedia\ObjectCache\HashBagOStuff;
@@ -19,24 +20,12 @@ use Wikimedia\Rdbms\SelectQueryBuilder;
  * @covers \MediaWiki\Extension\Apiunto\Services\CachePurger
  */
 class CachePurgerTest extends MediaWikiUnitTestCase {
-
-	private function assertPurgedButKept( WANObjectCache $wanCache, string $key ): void {
-		$curTTL = null;
-		$value = $wanCache->get( $key, $curTTL, [ $key ] );
-		$this->assertLessThan( 0, $curTTL, 'the response is purged' );
-		$this->assertSame( 'cached-response', $value, 'the response is kept as a fallback' );
-	}
+	use PurgeAssertionsTrait;
 
 	public function testPurgeByPageIdExpiresTheResponseAndKeepsIt(): void {
-		$mockTime = microtime( true );
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
-		$wanCache->setMockTime( $mockTime );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
-		$wanCache->getCheckKeyTime( $key );
-		$wanCache->set( $key, 'cached-response', 3600 );
-		$this->assertSame( 'cached-response', $wanCache->get( $key ), 'precondition: value is cached' );
-		// Check keys hold whole seconds, so a purge must come at least one later to count.
-		$mockTime += 1;
+		$this->seedResponses( $wanCache, [ $key ] );
 
 		$dbProvider = $this->createMock( IConnectionProvider::class );
 		// Purging must not write the page property, so the primary database is never needed.
@@ -53,15 +42,9 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 	}
 
 	public function testPurgeByPageIdReadsPagePropsWhenPropertyValueOmitted(): void {
-		$mockTime = microtime( true );
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
-		$wanCache->setMockTime( $mockTime );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
-		$wanCache->getCheckKeyTime( $key );
-		$wanCache->set( $key, 'cached-response', 3600 );
-		$this->assertSame( 'cached-response', $wanCache->get( $key ), 'precondition: value is cached' );
-		// Check keys hold whole seconds, so a purge must come at least one later to count.
-		$mockTime += 1;
+		$this->seedResponses( $wanCache, [ $key ] );
 
 		$replica = $this->createMock( IReadableDatabase::class );
 		$replica->method( 'newSelectQueryBuilder' )->willReturnCallback(
@@ -85,14 +68,9 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 	}
 
 	public function testPurgeByPageIdIgnoresMalformedPropertyValue(): void {
-		$mockTime = microtime( true );
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
-		$wanCache->setMockTime( $mockTime );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
-		$wanCache->getCheckKeyTime( $key );
-		$wanCache->set( $key, 'cached-response', 3600 );
-		// Check keys hold whole seconds, so a purge must come at least one later to count.
-		$mockTime += 1;
+		$this->seedResponses( $wanCache, [ $key ] );
 
 		$dbProvider = $this->createMock( IConnectionProvider::class );
 		$dbProvider->expects( $this->never() )->method( 'getPrimaryDatabase' );
@@ -100,20 +78,13 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
 		$purger->purgeByPageId( 123, 'not valid json' );
 
-		$curTTL = null;
-		$wanCache->get( $key, $curTTL, [ $key ] );
-		$this->assertGreaterThan( 0, $curTTL, 'nothing should be purged' );
+		$this->assertNotPurged( $wanCache, $key );
 	}
 
 	public function testPurgeByPageIdSkipsEntriesMissingAKey(): void {
-		$mockTime = microtime( true );
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
-		$wanCache->setMockTime( $mockTime );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
-		$wanCache->getCheckKeyTime( $key );
-		$wanCache->set( $key, 'cached-response', 3600 );
-		// Check keys hold whole seconds, so a purge must come at least one later to count.
-		$mockTime += 1;
+		$this->seedResponses( $wanCache, [ $key ] );
 
 		$dbProvider = $this->createMock( IConnectionProvider::class );
 		$dbProvider->expects( $this->never() )->method( 'getPrimaryDatabase' );

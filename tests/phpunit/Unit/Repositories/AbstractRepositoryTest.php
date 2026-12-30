@@ -658,34 +658,32 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$headers = [];
 		$mockTime = 0.0;
 		$cache = null;
-		$other = null;
+		$repo = null;
 		$duringRefetch = null;
 		$req = $this->newHopRequestFactory(
-			array_fill( 0, 3, [ 'code' => 200, 'content' => 'new' ] ), $urls, $headers
+			array_fill( 0, 2, [ 'code' => 200, 'content' => 'new' ] ), $urls, $headers
 		);
 		$fetches = 0;
 		$factory = $this->createMock( HttpRequestFactory::class );
 		$factory->method( 'getUserAgent' )->willReturn( self::CORE_USER_AGENT );
 		$factory->method( 'create' )->willReturnCallback(
-			static function ( ...$args ) use ( $req, &$fetches, &$other, &$duringRefetch ) {
-				// The second fetch is the refetch: render the same response meanwhile.
-				if ( ++$fetches === 2 ) {
-					$duringRefetch = $other->getRaw();
+			static function ( ...$args ) use ( $req, &$fetches, &$repo, &$duringRefetch ) {
+				// Another request for the same response arrives during the refetch.
+				if ( ++$fetches === 1 ) {
+					$duringRefetch = $repo->getRaw();
 				}
 				return $req->create( ...$args );
 			}
 		);
 		$repo = $this->newStaleRepo( $factory, $mockTime, cache: $cache );
-		$other = clone $repo;
-		// Old enough that creating the check key doesn't count as a purge.
+		// Reading a check key that doesn't exist creates it, which counts as a purge.
 		$cache->getCheckKeyTime( $repo->makeCacheKey() );
-		$mockTime += 120;
+		$mockTime += 1;
 		$cache->set( $repo->makeCacheKey(), 'old', self::STALE_TEST_TTL, [ 'staleTTL' => 1000 ] );
-		$fetches = 1;
 		if ( $purge ) {
 			$mockTime += 1;
 			$cache->touchCheckKey( $repo->makeCacheKey(), WANObjectCache::HOLDOFF_TTL_NONE );
-			$mockTime += 1;
+			$mockTime += 5;
 		} else {
 			$mockTime += self::STALE_TEST_TTL + 1;
 		}

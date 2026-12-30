@@ -82,8 +82,7 @@ class CacheInfoResolver {
 		// PASS_BY_REF opts into the per-key metadata format.
 		$info = WANObjectCache::PASS_BY_REF;
 		// Each response is purged through a check key of the same name.
-		$checkKeys = array_combine( $keys, array_map( static fn ( $key ) => [ $key ], $keys ) );
-		$this->cache->getMulti( $keys, $curTTLs, $checkKeys, $info );
+		$this->cache->getMulti( $keys, $curTTLs, array_combine( $keys, $keys ), $info );
 
 		$live = [];
 		foreach ( $keys as $key ) {
