@@ -8,6 +8,7 @@ use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\Apiunto\CacheManifest;
 use MediaWiki\Extension\Apiunto\Hooks\ActionHooks;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
+use MediaWiki\Extension\Apiunto\Tests\PurgeAssertionsTrait;
 use MediaWiki\Extension\Apiunto\Tests\RequiresLuaTrait;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\WikiPage;
@@ -29,6 +30,7 @@ use Wikimedia\ObjectCache\WANObjectCache;
  */
 class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 	use MockHttpTrait;
+	use PurgeAssertionsTrait;
 	use RequiresLuaTrait;
 
 	private const string BASE_URL = 'https://api.example.test/';
@@ -113,37 +115,33 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 	/**
 	 * @dataProvider provideParsers
 	 */
-	public function testArticlePurgeClearsEveryInvoke( bool $useParsoid ): void {
+	public function testArticlePurgeCoversEveryInvoke( bool $useParsoid ): void {
 		$page = $this->editPageWithInvokes( $useParsoid );
 		$keys = $this->expectedKeys();
 		$cache = $this->getServiceContainer()->getMainWANObjectCache();
-		foreach ( $keys as $key ) {
-			$cache->set( $key, 'cached-response', 3600 );
-		}
+		$this->seedResponses( $cache, $keys );
 
 		$page->doPurge();
 
 		foreach ( $keys as $key ) {
-			$this->assertFalse( $cache->get( $key ), "$key is purged" );
+			$this->assertPurgedButKept( $cache, $key );
 		}
 	}
 
 	/**
 	 * @dataProvider provideParsers
 	 */
-	public function testPurgeAllClearsEveryInvoke( bool $useParsoid ): void {
+	public function testPurgeAllCoversEveryInvoke( bool $useParsoid ): void {
 		$this->editPageWithInvokes( $useParsoid );
 		$keys = $this->expectedKeys();
 		$cache = $this->getServiceContainer()->getMainWANObjectCache();
-		foreach ( $keys as $key ) {
-			$cache->set( $key, 'cached-response', 3600 );
-		}
+		$this->seedResponses( $cache, $keys );
 
 		$this->getServiceContainer()->get( 'Apiunto.CachePurger' )->purgeAll( static function () {
 		} );
 
 		foreach ( $keys as $key ) {
-			$this->assertFalse( $cache->get( $key ), "$key is purged" );
+			$this->assertPurgedButKept( $cache, $key );
 		}
 	}
 

@@ -65,7 +65,7 @@ class CacheInfoResolver {
 	}
 
 	/**
-	 * @return array[] Keyed by cache key, for keys that are cached and unexpired
+	 * @return array[] Keyed by cache key, for keys that are cached, unexpired and not purged
 	 */
 	private function fetchLiveState( array $entries ): array {
 		$keys = [];
@@ -81,7 +81,8 @@ class CacheInfoResolver {
 		$curTTLs = [];
 		// PASS_BY_REF opts into the per-key metadata format.
 		$info = WANObjectCache::PASS_BY_REF;
-		$this->cache->getMulti( $keys, $curTTLs, [], $info );
+		// Each response is purged through a check key of the same name.
+		$this->cache->getMulti( $keys, $curTTLs, array_combine( $keys, $keys ), $info );
 
 		$live = [];
 		foreach ( $keys as $key ) {

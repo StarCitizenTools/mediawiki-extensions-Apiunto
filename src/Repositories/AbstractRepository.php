@@ -11,12 +11,13 @@ use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
 use MediaWiki\Http\HttpRequestFactory;
 use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 abstract class AbstractRepository {
 	public const string PROP_KEY = 'apiuntocache';
 	private const int DEFAULT_CACHE_DURATION = 86400;
 	/** How long past cacheDuration a response is kept, for serveStale(). */
-	private const int STALE_RETENTION = WANObjectCache::TTL_DAY;
+	private const int DEFAULT_STALE_DURATION = 86400;
 	private const int MAX_REDIRECTS = 3;
 	private const array DEFAULT_PORTS = [ 'http' => 80, 'https' => 443 ];
 
@@ -37,44 +38,47 @@ abstract class AbstractRepository {
 
 	/** The response body, or an error string if the fetch failed. */
 	protected function request(): string {
-		$cacheMiss = false;
-		$caller = __METHOD__;
-		$callback = function ( $oldValue, &$ttl ) use ( &$cacheMiss, $caller ) {
-			$cacheMiss = true;
-			$this->logger->debug( '[{module}] Retrieving Data from API', $this->logContext() );
-
-			try {
-				$content = $this->fetch( $caller );
-			} catch ( Exception $e ) {
-				$this->logger->warning( '[{module}] Error retrieving API data: {message}', $this->logContext( [
-					'message' => $e->getMessage(),
-					'exception' => $e,
-				] ) );
-				$content = false;
-			}
-
-			if ( $content !== false ) {
-				return $content;
-			}
-
-			return $this->serveStale( $oldValue, $ttl );
-		};
-
 		if ( $this->config->get( 'ApiuntoEnableCache' ) !== true ) {
 			$this->logger->debug( '[{module}] Object cache is disabled', $this->logContext() );
-			$discardedTtl = 0;
-			return (string)$callback( false, $discardedTtl );
+			return (string)$this->tryFetch();
 		}
 
 		$key = $this->makeCacheKey();
-		$ttl = $this->sourceConfig['cacheDuration'] ?? self::DEFAULT_CACHE_DURATION;
+		$cacheDuration = $this->sourceConfig['cacheDuration'] ?? self::DEFAULT_CACHE_DURATION;
+		$staleDuration = (int)( $this->sourceConfig['staleDuration'] ?? self::DEFAULT_STALE_DURATION );
+		$purgeTime = $this->cache->getCheckKeyTime( $key );
+		$cacheMiss = false;
 		$value = $this->cache->getWithSetCallback(
 			$key,
-			$ttl,
-			$callback,
-			// Without lockTSE a response is gone once $ttl ends, leaving serveStale() nothing.
-			// A TTL of 0 never expires, so it needs none.
-			$ttl > 0 ? [ 'lockTSE' => self::STALE_RETENTION ] : []
+			$cacheDuration,
+			function ( $oldValue, &$ttl, &$setOpts, $oldAsOf )
+				use ( &$cacheMiss, $cacheDuration, $staleDuration, $purgeTime )
+			{
+				$cacheMiss = true;
+				$content = $this->tryFetch();
+				if ( $content !== false ) {
+					return $content;
+				}
+
+				// The cache never deletes a response without an expiry, so its time as a fallback
+				// is counted from the purge.
+				if ( $cacheDuration <= 0 && $oldAsOf < $purgeTime
+					&& ConvertibleTimestamp::time() >= $purgeTime + $staleDuration
+				) {
+					return false;
+				}
+
+				return $this->serveStale( $oldValue, $ttl );
+			},
+			[
+				// While one request refetches an expired response, the others use the old one, so a
+				// source that hangs doesn't hold them all up. This also keeps the response for
+				// serveStale() once it has expired.
+				'lockTSE' => $staleDuration,
+				// A purged response is only for serveStale(). Others using it during a refetch would
+				// save the old data to the parser cache.
+				'minAsOf' => $purgeTime,
+			]
 		);
 
 		$this->logger->debug(
@@ -89,8 +93,22 @@ abstract class AbstractRepository {
 		return (string)$value;
 	}
 
+	private function tryFetch(): string|false {
+		$this->logger->debug( '[{module}] Retrieving Data from API', $this->logContext() );
+
+		try {
+			return $this->fetch( __METHOD__ );
+		} catch ( Exception $e ) {
+			$this->logger->warning( '[{module}] Error retrieving API data: {message}', $this->logContext( [
+				'message' => $e->getMessage(),
+				'exception' => $e,
+			] ) );
+			return false;
+		}
+	}
+
 	/**
-	 * @param string|false $oldValue The expired value WANObjectCache is regenerating.
+	 * @param string|false $oldValue The expired or purged value WANObjectCache is regenerating.
 	 * @param int|float &$ttl
 	 * @return string|false
 	 */

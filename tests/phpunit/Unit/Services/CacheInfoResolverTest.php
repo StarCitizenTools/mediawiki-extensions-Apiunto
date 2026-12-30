@@ -71,6 +71,24 @@ class CacheInfoResolverTest extends MediaWikiUnitTestCase {
 		$this->assertSame( 86400, $rows[0]['cacheDuration'] );
 	}
 
+	public function testResolvesPurgedEntryAsNotCached(): void {
+		$mockTime = microtime( true );
+		$wan = $this->newWanCache();
+		$wan->setMockTime( $mockTime );
+		$key = $wan->makeKey( 'ext', 'apiuntocache', sha1( 'purged' ) );
+		$entries = [ [ 'source' => 'src', 'key' => $key, 'url' => 'purged', 'count' => 1 ] ];
+		$resolver = new CacheInfoResolver( $wan, $this->newConfig( true, [] ) );
+
+		$wan->set( $key, 'data', 3600 );
+		$mockTime += 1;
+		$wan->touchCheckKey( $key, WANObjectCache::HOLDOFF_TTL_NONE );
+		$this->assertSame( CacheInfoResolver::STATUS_NOT_CACHED, $resolver->resolve( $entries )[0]['status'] );
+
+		$mockTime += 1;
+		$wan->set( $key, 'refetched', 3600 );
+		$this->assertSame( CacheInfoResolver::STATUS_CACHED, $resolver->resolve( $entries )[0]['status'] );
+	}
+
 	public function testCachingDisabled(): void {
 		$wan = $this->newWanCache();
 		$key = $wan->makeKey( 'ext', 'apiuntocache', sha1( 'x' ) );

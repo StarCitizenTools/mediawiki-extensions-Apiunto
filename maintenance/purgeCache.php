@@ -21,7 +21,7 @@ class PurgeCache extends Maintenance {
 		$this->addDescription( "Purge the Apiunto cache" );
 		$this->setBatchSize( 150 );
 		$this->requireExtension( 'Apiunto' );
-		$this->addOption( 'dry-run', "Don't actually delete the cache." );
+		$this->addOption( 'dry-run', "List the pages without purging anything." );
 	}
 
 	#[\Override]

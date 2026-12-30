@@ -71,9 +71,10 @@ class CachePurger {
 
 		foreach ( $caches as $cacheInfo ) {
 			if ( isset( $cacheInfo['key'] ) ) {
+				// Not delete(): the response is the only fallback if the source is down.
 				// No hold-off: the data comes from an external API, not a lagging replica, so the
 				// next fetch may cache it again at once.
-				$this->cache->delete( $cacheInfo['key'], WANObjectCache::HOLDOFF_TTL_NONE );
+				$this->cache->touchCheckKey( $cacheInfo['key'], WANObjectCache::HOLDOFF_TTL_NONE );
 			}
 		}
 

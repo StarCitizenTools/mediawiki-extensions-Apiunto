@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace MediaWiki\Extension\Apiunto\Tests\Unit\Services;
 
 use MediaWiki\Extension\Apiunto\Services\CachePurger;
+use MediaWiki\Extension\Apiunto\Tests\PurgeAssertionsTrait;
 use MediaWiki\Title\TitleFactory;
 use MediaWikiUnitTestCase;
 use Wikimedia\ObjectCache\HashBagOStuff;
@@ -19,16 +20,12 @@ use Wikimedia\Rdbms\SelectQueryBuilder;
  * @covers \MediaWiki\Extension\Apiunto\Services\CachePurger
  */
 class CachePurgerTest extends MediaWikiUnitTestCase {
+	use PurgeAssertionsTrait;
 
-	/**
-	 * WANObjectCache stores the value under a sister key, so deleting the bare key from the
-	 * BagOStuff would be a silent no-op and leave the response cached.
-	 */
-	public function testPurgeByPageIdEvictsWanCachedValue(): void {
+	public function testPurgeByPageIdExpiresTheResponseAndKeepsIt(): void {
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
-		$wanCache->set( $key, 'cached-response', 3600 );
-		$this->assertSame( 'cached-response', $wanCache->get( $key ), 'precondition: value is cached' );
+		$this->seedResponses( $wanCache, [ $key ] );
 
 		$dbProvider = $this->createMock( IConnectionProvider::class );
 		// Purging must not write the page property, so the primary database is never needed.
@@ -41,14 +38,13 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
 		$purger->purgeByPageId( 123, $propertyValue );
 
-		$this->assertFalse( $wanCache->get( $key ), 'value must be gone after purge' );
+		$this->assertPurgedButKept( $wanCache, $key );
 	}
 
 	public function testPurgeByPageIdReadsPagePropsWhenPropertyValueOmitted(): void {
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
-		$wanCache->set( $key, 'cached-response', 3600 );
-		$this->assertSame( 'cached-response', $wanCache->get( $key ), 'precondition: value is cached' );
+		$this->seedResponses( $wanCache, [ $key ] );
 
 		$replica = $this->createMock( IReadableDatabase::class );
 		$replica->method( 'newSelectQueryBuilder' )->willReturnCallback(
@@ -68,13 +64,13 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
 		$purger->purgeByPageId( 123 );
 
-		$this->assertFalse( $wanCache->get( $key ), 'value must be gone after purge via page_props lookup' );
+		$this->assertPurgedButKept( $wanCache, $key );
 	}
 
 	public function testPurgeByPageIdIgnoresMalformedPropertyValue(): void {
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
-		$wanCache->set( $key, 'cached-response', 3600 );
+		$this->seedResponses( $wanCache, [ $key ] );
 
 		$dbProvider = $this->createMock( IConnectionProvider::class );
 		$dbProvider->expects( $this->never() )->method( 'getPrimaryDatabase' );
@@ -82,13 +78,13 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
 		$purger->purgeByPageId( 123, 'not valid json' );
 
-		$this->assertSame( 'cached-response', $wanCache->get( $key ), 'nothing should be purged' );
+		$this->assertNotPurged( $wanCache, $key );
 	}
 
 	public function testPurgeByPageIdSkipsEntriesMissingAKey(): void {
 		$wanCache = new WANObjectCache( [ 'cache' => new HashBagOStuff() ] );
 		$key = $wanCache->makeKey( 'ext', 'apiuntocache', 'https://example.test/v1/golem' );
-		$wanCache->set( $key, 'cached-response', 3600 );
+		$this->seedResponses( $wanCache, [ $key ] );
 
 		$dbProvider = $this->createMock( IConnectionProvider::class );
 		$dbProvider->expects( $this->never() )->method( 'getPrimaryDatabase' );
@@ -101,6 +97,6 @@ class CachePurgerTest extends MediaWikiUnitTestCase {
 		$purger = new CachePurger( $dbProvider, $wanCache, $this->createMock( TitleFactory::class ) );
 		$purger->purgeByPageId( 123, $propertyValue );
 
-		$this->assertFalse( $wanCache->get( $key ), 'the valid entry must still be purged' );
+		$this->assertPurgedButKept( $wanCache, $key );
 	}
 }
