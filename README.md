@@ -43,7 +43,7 @@ $wgApiuntoSources = [
 | `tokenHeader` | none | Header to send `token` in, without the `Bearer` prefix, for APIs that take a key in a header of their own, such as `X-Goog-Api-Key`. |
 | `timeout` | `5` | Request timeout, in seconds. |
 | `cacheDuration` | `86400` | How long to cache each response, in seconds. `0` means no expiry. |
-| `staleDuration` | `86400` | How long after `cacheDuration` ends to keep a response, in seconds, to show if the source fails. After that the cache deletes it. |
+| `staleDuration` | `86400` | How long after `cacheDuration` ends to keep a response, in seconds, to show if the source fails. After that the cache deletes it. If `cacheDuration` is `0`, this counts from the last purge instead. |
 | `followRedirects` | `false` | Follow up to 3 redirects, only to the same scheme, host and port as `baseUrl`. Otherwise a redirect fails the fetch. |
 
 Editors can request any path on a source's host with its `token` attached, so

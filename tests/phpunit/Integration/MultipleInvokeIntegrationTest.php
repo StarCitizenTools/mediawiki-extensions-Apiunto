@@ -8,7 +8,6 @@ use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\Apiunto\CacheManifest;
 use MediaWiki\Extension\Apiunto\Hooks\ActionHooks;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
-use MediaWiki\Extension\Apiunto\Services\PurgeMarkers;
 use MediaWiki\Extension\Apiunto\Tests\RequiresLuaTrait;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\WikiPage;
@@ -118,15 +117,21 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 		$page = $this->editPageWithInvokes( $useParsoid );
 		$keys = $this->expectedKeys();
 		$cache = $this->getServiceContainer()->getMainWANObjectCache();
+		$mockTime = microtime( true );
+		$cache->setMockTime( $mockTime );
 		foreach ( $keys as $key ) {
+			$cache->getCheckKeyTime( $key );
 			$cache->set( $key, 'cached-response', 3600 );
 		}
+		// Check keys hold whole seconds, so a purge must come at least one later to count.
+		$mockTime += 1;
 
 		$page->doPurge();
 
-		$markers = new PurgeMarkers( $cache );
 		foreach ( $keys as $key ) {
-			$this->assertNotNull( $markers->getPurgeTime( $key ), "$key is purged" );
+			$curTTL = null;
+			$cache->get( $key, $curTTL, [ $key ] );
+			$this->assertLessThan( 0, $curTTL, "$key is purged" );
 		}
 	}
 
@@ -137,16 +142,22 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 		$this->editPageWithInvokes( $useParsoid );
 		$keys = $this->expectedKeys();
 		$cache = $this->getServiceContainer()->getMainWANObjectCache();
+		$mockTime = microtime( true );
+		$cache->setMockTime( $mockTime );
 		foreach ( $keys as $key ) {
+			$cache->getCheckKeyTime( $key );
 			$cache->set( $key, 'cached-response', 3600 );
 		}
+		// Check keys hold whole seconds, so a purge must come at least one later to count.
+		$mockTime += 1;
 
 		$this->getServiceContainer()->get( 'Apiunto.CachePurger' )->purgeAll( static function () {
 		} );
 
-		$markers = new PurgeMarkers( $cache );
 		foreach ( $keys as $key ) {
-			$this->assertNotNull( $markers->getPurgeTime( $key ), "$key is purged" );
+			$curTTL = null;
+			$cache->get( $key, $curTTL, [ $key ] );
+			$this->assertLessThan( 0, $curTTL, "$key is purged" );
 		}
 	}
 

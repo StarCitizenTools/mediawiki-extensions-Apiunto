@@ -13,14 +13,11 @@ use Wikimedia\Rdbms\IConnectionProvider;
 
 class CachePurger {
 
-	private readonly PurgeMarkers $purgeMarkers;
-
 	public function __construct(
 		private readonly IConnectionProvider $dbProvider,
-		WANObjectCache $cache,
+		private readonly WANObjectCache $cache,
 		private readonly TitleFactory $titleFactory
 	) {
-		$this->purgeMarkers = new PurgeMarkers( $cache );
 	}
 
 	public function purgeAll( callable $logger, bool $dryRun = false, int $batchSize = 150 ): void {
@@ -74,8 +71,10 @@ class CachePurger {
 
 		foreach ( $caches as $cacheInfo ) {
 			if ( isset( $cacheInfo['key'] ) ) {
-				// Not deleted: the response is the only fallback if the source is down.
-				$this->purgeMarkers->mark( (string)$cacheInfo['key'] );
+				// Not delete(): the response is the only fallback if the source is down.
+				// No hold-off: the data comes from an external API, not a lagging replica, so the
+				// next fetch may cache it again at once.
+				$this->cache->touchCheckKey( $cacheInfo['key'], WANObjectCache::HOLDOFF_TTL_NONE );
 			}
 		}
 

@@ -6,7 +6,6 @@ namespace MediaWiki\Extension\Apiunto\Tests\Unit\Services;
 
 use MediaWiki\Config\HashConfig;
 use MediaWiki\Extension\Apiunto\Services\CacheInfoResolver;
-use MediaWiki\Extension\Apiunto\Services\PurgeMarkers;
 use MediaWikiUnitTestCase;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
@@ -82,7 +81,7 @@ class CacheInfoResolverTest extends MediaWikiUnitTestCase {
 
 		$wan->set( $key, 'data', 3600 );
 		$mockTime += 1;
-		( new PurgeMarkers( $wan ) )->mark( $key );
+		$wan->touchCheckKey( $key, WANObjectCache::HOLDOFF_TTL_NONE );
 		$this->assertSame( CacheInfoResolver::STATUS_NOT_CACHED, $resolver->resolve( $entries )[0]['status'] );
 
 		$mockTime += 1;

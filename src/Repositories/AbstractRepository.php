@@ -8,21 +8,22 @@ use Exception;
 use MediaWiki\Config\Config;
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
 use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
-use MediaWiki\Extension\Apiunto\Services\PurgeMarkers;
 use MediaWiki\Http\HttpRequestFactory;
 use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 abstract class AbstractRepository {
 	public const string PROP_KEY = 'apiuntocache';
 	private const int DEFAULT_CACHE_DURATION = 86400;
 	/** How long past cacheDuration a response is kept, for serveStale(). */
 	private const int DEFAULT_STALE_DURATION = 86400;
+	/** How long after a purge, in seconds, no render may skip the refetch. */
+	private const int PURGE_GRACE = 60;
 	private const int MAX_REDIRECTS = 3;
 	private const array DEFAULT_PORTS = [ 'http' => 80, 'https' => 443 ];
 
 	private ?string $cacheKey = null;
-	private readonly PurgeMarkers $purgeMarkers;
 
 	public function __construct(
 		protected readonly HttpRequestFactory $requestFactory,
@@ -35,14 +36,14 @@ abstract class AbstractRepository {
 		protected readonly array $sourceConfig,
 		protected array $options = []
 	) {
-		$this->purgeMarkers = new PurgeMarkers( $cache );
 	}
 
 	/** The response body, or an error string if the fetch failed. */
 	protected function request(): string {
 		$cacheMiss = false;
 		$caller = __METHOD__;
-		$callback = function ( $oldValue, &$ttl ) use ( &$cacheMiss, $caller ) {
+		$fallbackEnd = INF;
+		$callback = function ( $oldValue, &$ttl ) use ( &$cacheMiss, $caller, &$fallbackEnd ) {
 			$cacheMiss = true;
 			$this->logger->debug( '[{module}] Retrieving Data from API', $this->logContext() );
 
@@ -60,7 +61,7 @@ abstract class AbstractRepository {
 				return $content;
 			}
 
-			return $this->serveStale( $oldValue, $ttl );
+			return ConvertibleTimestamp::time() < $fallbackEnd ? $this->serveStale( $oldValue, $ttl ) : false;
 		};
 
 		if ( $this->config->get( 'ApiuntoEnableCache' ) !== true ) {
@@ -72,10 +73,18 @@ abstract class AbstractRepository {
 		$key = $this->makeCacheKey();
 		$ttl = $this->sourceConfig['cacheDuration'] ?? self::DEFAULT_CACHE_DURATION;
 		$staleDuration = (int)( $this->sourceConfig['staleDuration'] ?? self::DEFAULT_STALE_DURATION );
-		$cacheOptions = [ 'touchedCallback' => fn () => $this->purgeMarkers->getPurgeTime( $key ) ];
-		// Without lockTSE a response is gone once $ttl ends, leaving serveStale() nothing.
-		// A TTL of 0 never expires, so it needs none.
-		if ( $ttl > 0 && $staleDuration > 0 ) {
+		$purgeTime = $this->cache->getCheckKeyTime( $key );
+		if ( $ttl <= 0 ) {
+			// The cache never deletes this response, so its time as a fallback is counted here.
+			$fallbackEnd = $purgeTime + $staleDuration;
+		}
+
+		// Without staleTTL a response is gone once $ttl ends, leaving serveStale() nothing.
+		$cacheOptions = [ 'checkKeys' => [ $key ], 'staleTTL' => $staleDuration ];
+		if ( ConvertibleTimestamp::time() - $purgeTime > self::PURGE_GRACE ) {
+			// While one request refetches, the others use the old response, so a source that hangs
+			// doesn't hold them all up. Not after a purge: they would save the old data to the
+			// parser cache.
 			$cacheOptions['lockTSE'] = $staleDuration;
 		}
 		$value = $this->cache->getWithSetCallback( $key, $ttl, $callback, $cacheOptions );

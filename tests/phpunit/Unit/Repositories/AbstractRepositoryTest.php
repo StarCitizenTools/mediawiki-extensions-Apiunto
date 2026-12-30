@@ -9,7 +9,6 @@ use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
 use MediaWiki\Extension\Apiunto\Repositories\RawRepository;
 use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
-use MediaWiki\Extension\Apiunto\Services\PurgeMarkers;
 use MediaWiki\Http\HttpRequestFactory;
 use MediaWiki\Http\MWHttpRequest;
 use MediaWiki\Utils\UrlUtils;
@@ -20,6 +19,7 @@ use Psr\Log\NullLogger;
 use TestLogger;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
+use Wikimedia\Timestamp\ConvertibleTimestamp;
 
 /**
  * @group Apiunto
@@ -421,6 +421,9 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$mockTime = microtime( true );
 		$cache = $this->newRealCache();
 		$cache->setMockTime( $mockTime );
+		ConvertibleTimestamp::setFakeTime( static function () use ( &$mockTime ) {
+			return (int)$mockTime;
+		} );
 
 		return $this->newRepo(
 			$sourceConfig + [ 'baseUrl' => 'https://api.example', 'cacheDuration' => self::STALE_TEST_TTL ],
@@ -603,7 +606,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 
 		$this->assertSame( 'old', $repo->getRaw() );
 		$mockTime += 1;
-		( new PurgeMarkers( $cache ) )->mark( $repo->makeCacheKey() );
+		$cache->touchCheckKey( $repo->makeCacheKey(), WANObjectCache::HOLDOFF_TTL_NONE );
 		$mockTime += 1;
 
 		$this->assertSame( 'new', $repo->getRaw() );
@@ -633,7 +636,7 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 
 		$this->assertSame( 'stale-but-served', $repo->getRaw() );
 		$mockTime += 1;
-		( new PurgeMarkers( $cache ) )->mark( $repo->makeCacheKey() );
+		$cache->touchCheckKey( $repo->makeCacheKey(), WANObjectCache::HOLDOFF_TTL_NONE );
 		$mockTime += 1;
 
 		$this->assertSame( 'stale-but-served', $repo->getRaw() );
@@ -641,6 +644,83 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 
 		// Counted from the fetch, not the purge.
 		$mockTime += self::STALE_TEST_TTL + WANObjectCache::TTL_DAY - 1;
+		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
+	}
+
+	/**
+	 * @dataProvider provideLockCases
+	 */
+	public function testOnlyAnUnpurgedResponseIsServedWhileAnotherRequestRefetches(
+		bool $purge,
+		string $expected
+	): void {
+		$urls = [];
+		$headers = [];
+		$mockTime = 0.0;
+		$cache = null;
+		$other = null;
+		$duringRefetch = null;
+		$req = $this->newHopRequestFactory(
+			array_fill( 0, 3, [ 'code' => 200, 'content' => 'new' ] ), $urls, $headers
+		);
+		$fetches = 0;
+		$factory = $this->createMock( HttpRequestFactory::class );
+		$factory->method( 'getUserAgent' )->willReturn( self::CORE_USER_AGENT );
+		$factory->method( 'create' )->willReturnCallback(
+			static function ( ...$args ) use ( $req, &$fetches, &$other, &$duringRefetch ) {
+				// The second fetch is the refetch: render the same response meanwhile.
+				if ( ++$fetches === 2 ) {
+					$duringRefetch = $other->getRaw();
+				}
+				return $req->create( ...$args );
+			}
+		);
+		$repo = $this->newStaleRepo( $factory, $mockTime, cache: $cache );
+		$other = clone $repo;
+		// Old enough that creating the check key doesn't count as a purge.
+		$cache->getCheckKeyTime( $repo->makeCacheKey() );
+		$mockTime += 120;
+		$cache->set( $repo->makeCacheKey(), 'old', self::STALE_TEST_TTL, [ 'staleTTL' => 1000 ] );
+		$fetches = 1;
+		if ( $purge ) {
+			$mockTime += 1;
+			$cache->touchCheckKey( $repo->makeCacheKey(), WANObjectCache::HOLDOFF_TTL_NONE );
+			$mockTime += 1;
+		} else {
+			$mockTime += self::STALE_TEST_TTL + 1;
+		}
+
+		$this->assertSame( 'new', $repo->getRaw() );
+		$this->assertSame( $expected, $duringRefetch );
+	}
+
+	public static function provideLockCases(): iterable {
+		yield 'expired' => [ false, 'old' ];
+		yield 'purged' => [ true, 'new' ];
+	}
+
+	public function testResponseWithoutExpiryStopsBeingAFallbackAfterAPurge(): void {
+		$urls = [];
+		$headers = [];
+		$mockTime = 0.0;
+		$cache = null;
+		$repo = $this->newStaleRepo(
+			$this->newHopRequestFactory(
+				[ [ 'code' => 200, 'content' => 'kept' ], [ 'code' => 404 ], [ 'code' => 404 ] ],
+				$urls,
+				$headers
+			),
+			$mockTime,
+			sourceConfig: [ 'cacheDuration' => 0, 'staleDuration' => 100 ],
+			cache: $cache
+		);
+
+		$this->assertSame( 'kept', $repo->getRaw() );
+		$mockTime += WANObjectCache::TTL_WEEK;
+		$cache->touchCheckKey( $repo->makeCacheKey(), WANObjectCache::HOLDOFF_TTL_NONE );
+		$mockTime += 90;
+		$this->assertSame( 'kept', $repo->getRaw() );
+		$mockTime += 20;
 		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
 	}
 

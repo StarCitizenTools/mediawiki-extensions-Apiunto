@@ -15,13 +15,10 @@ class CacheInfoResolver {
 
 	private const int DEFAULT_CACHE_DURATION = 86400;
 
-	private readonly PurgeMarkers $purgeMarkers;
-
 	public function __construct(
 		private readonly WANObjectCache $cache,
 		private readonly Config $config
 	) {
-		$this->purgeMarkers = new PurgeMarkers( $cache );
 	}
 
 	/**
@@ -84,7 +81,9 @@ class CacheInfoResolver {
 		$curTTLs = [];
 		// PASS_BY_REF opts into the per-key metadata format.
 		$info = WANObjectCache::PASS_BY_REF;
-		$this->cache->getMulti( $keys, $curTTLs, [], $info );
+		// Each response is purged through a check key of the same name.
+		$checkKeys = array_combine( $keys, array_map( static fn ( $key ) => [ $key ], $keys ) );
+		$this->cache->getMulti( $keys, $curTTLs, $checkKeys, $info );
 
 		$live = [];
 		foreach ( $keys as $key ) {
@@ -92,9 +91,7 @@ class CacheInfoResolver {
 			$ttl = $info[$key][WANObjectCache::KEY_TTL] ?? null;
 			$curTTL = $curTTLs[$key] ?? null;
 			// WANObjectCache clamps curTTL to 0 once a value is stale.
-			if ( $asOf !== null && $ttl !== null && $curTTL !== null && $curTTL > 0
-				&& ( $this->purgeMarkers->getPurgeTime( $key ) ?? 0 ) < $asOf
-			) {
+			if ( $asOf !== null && $ttl !== null && $curTTL !== null && $curTTL > 0 ) {
 				$live[$key] = [
 					'cachedOn' => (int)$asOf,
 					'expiresOn' => (int)( $asOf + $ttl ),
