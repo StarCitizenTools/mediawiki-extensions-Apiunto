@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.2.0](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/compare/v4.1.0...v4.2.0) (2026-12-30)
+
+
+### Features
+
+* add staleDuration and keep purged responses as a fallback ([#40](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/issues/40)) ([b7c9380](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/b7c9380c6111d711cc479db2f703d8fd12b76dff))
+
+
+### Performance Improvements
+
+* compress cached responses ([#41](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/issues/41)) ([072c20f](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/commit/072c20f937e3031f64ccf7a752cd5e88718c2718))
+
 ## [4.1.0](https://github.com/StarCitizenTools/mediawiki-extensions-Apiunto/compare/v4.0.0...v4.1.0) (2026-12-27)
 
 
