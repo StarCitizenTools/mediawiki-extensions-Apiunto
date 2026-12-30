@@ -725,6 +725,78 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$this->assertSame( 'Could not retrieve API Data', $repo->getRaw() );
 	}
 
+	public function testLargeResponseIsCachedCompressed(): void {
+		$body = '{"data":"' . str_repeat( 'Aurora MR ', 1000 ) . '"}';
+		$urls = [];
+		$headers = [];
+		$mockTime = 0.0;
+		$cache = null;
+		$repo = $this->newStaleRepo(
+			$this->newHopRequestFactory( [ [ 'code' => 200, 'content' => $body ] ], $urls, $headers ),
+			$mockTime,
+			cache: $cache
+		);
+
+		$this->assertSame( $body, $repo->getRaw(), 'fetched' );
+		$stored = $cache->get( $repo->makeCacheKey() );
+		$this->assertLessThan( strlen( $body ) / 5, strlen( $stored ) );
+		$this->assertSame( $body, $repo->getRaw(), 'read back from the cache' );
+		$this->assertCount( 1, $urls );
+	}
+
+	/**
+	 * Versions before compression pass no version to WANObjectCache.
+	 */
+	public function testNothingIsSharedWithVersionsBeforeCompression(): void {
+		$urls = [];
+		$headers = [];
+		$mockTime = 0.0;
+		$cache = null;
+		$repo = $this->newStaleRepo(
+			$this->newHopRequestFactory( array_fill( 0, 2, [ 'code' => 200, 'content' => 'new' ] ), $urls, $headers ),
+			$mockTime,
+			cache: $cache
+		);
+		$readAsOldVersion = static fn () => $cache->getWithSetCallback(
+			$repo->makeCacheKey(), 3600, static fn () => 'plain'
+		);
+
+		$this->assertSame( 'new', $repo->getRaw() );
+		$this->assertSame( 'plain', $readAsOldVersion(), 'encoded value is not read' );
+
+		$cache->delete( $repo->makeCacheKey(), WANObjectCache::HOLDOFF_TTL_NONE );
+		$mockTime += 1;
+		$this->assertSame( 'plain', $readAsOldVersion() );
+		$this->assertSame( 'new', $repo->getRaw(), 'plain value is not read' );
+	}
+
+	/**
+	 * Version 4.1.0 creates no check key, so its responses count as purged. If they didn't, new
+	 * responses would go to a variant key, which isn't read for a fallback.
+	 */
+	public function testResponseFetchedAfterUpgradeIsAFallback(): void {
+		$urls = [];
+		$headers = [];
+		$mockTime = 0.0;
+		$cache = null;
+		$repo = $this->newStaleRepo(
+			$this->newHopRequestFactory(
+				[ [ 'code' => 200, 'content' => 'new' ], [ 'code' => 503 ] ], $urls, $headers
+			),
+			$mockTime,
+			cache: $cache
+		);
+		$cache->set( $repo->makeCacheKey(), 'from 4.1.0', 3600 );
+		$mockTime += 5;
+		$this->assertSame( 'new', $repo->getRaw() );
+
+		$mockTime += 5;
+		$cache->touchCheckKey( $repo->makeCacheKey(), WANObjectCache::HOLDOFF_TTL_NONE );
+		$mockTime += 1;
+		$this->assertSame( 'new', $repo->getRaw() );
+		$this->assertCount( 2, $urls, 'the purge makes the source be asked first' );
+	}
+
 	public function testRequestWithCacheDisabledHitsApiDirectly(): void {
 		$repo = $this->newRepo(
 			[ 'baseUrl' => 'https://api.example' ],

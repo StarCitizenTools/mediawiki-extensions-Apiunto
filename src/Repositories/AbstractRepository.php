@@ -7,6 +7,7 @@ namespace MediaWiki\Extension\Apiunto\Repositories;
 use Exception;
 use MediaWiki\Config\Config;
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
+use MediaWiki\Extension\Apiunto\CacheEncoding;
 use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
 use MediaWiki\Http\HttpRequestFactory;
 use Psr\Log\LoggerInterface;
@@ -57,7 +58,7 @@ abstract class AbstractRepository {
 				$cacheMiss = true;
 				$content = $this->tryFetch();
 				if ( $content !== false ) {
-					return $content;
+					return CacheEncoding::encode( $content );
 				}
 
 				// The cache never deletes a response without an expiry, so its time as a fallback
@@ -71,6 +72,7 @@ abstract class AbstractRepository {
 				return $this->serveStale( $oldValue, $ttl );
 			},
 			[
+				'version' => CacheEncoding::version(),
 				// While one request refetches an expired response, the others use the old one, so a
 				// source that hangs doesn't hold them all up. This also keeps the response for
 				// serveStale() once it has expired.
@@ -86,11 +88,8 @@ abstract class AbstractRepository {
 			$this->logContext( [ 'key' => $key ] )
 		);
 
-		if ( $value === false ) {
-			return 'Could not retrieve API Data';
-		}
-
-		return (string)$value;
+		$response = $value === false ? false : CacheEncoding::decode( (string)$value );
+		return $response === false ? 'Could not retrieve API Data' : $response;
 	}
 
 	private function tryFetch(): string|false {

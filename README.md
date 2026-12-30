@@ -32,7 +32,7 @@ $wgApiuntoSources = [
 | `$wgApiuntoSources` | `[]` | Named API sources. See [Source options](#source-options). |
 | `$wgApiuntoAllowedDomains` | `[]` | Hosts that sources may request, in the syntax of [`$wgCopyUploadsDomains`](https://www.mediawiki.org/wiki/Manual:$wgCopyUploadsDomains). An empty list allows any host. Fetching from a source on any other host raises a Lua error. |
 | `$wgApiuntoEnableCache` | `true` | Whether to cache API responses. |
-| `$wgApiuntoMaxResponseSize` | `0` | Largest response body to accept, in bytes. A larger response fails the fetch. `0` means no limit. Keep it at or below your cache's item size limit (1 MB for memcached by default): a larger response can't be cached, so it is fetched again every time. |
+| `$wgApiuntoMaxResponseSize` | `0` | Largest response body to accept, in bytes. A larger response fails the fetch. `0` means no limit. Measured before the response is compressed for the cache. A response that is still over your cache's item size limit once compressed (1 MB for memcached by default) can't be cached, so it is fetched again every time. |
 
 ### Source options
 
@@ -80,6 +80,7 @@ local ships = api.fetch( 'StarCitizenWikiAPI', 'v2/vehicles', {
 ## Caching
 
 - Each response is cached for its source's `cacheDuration`. Failed requests are not cached.
+- Responses of 1 KB or more are compressed in the cache if PHP has the zlib extension.
 - If a source fails, the last cached response is shown instead, until its `staleDuration` ends. Any failed request counts, including a 404, so a record deleted from the source stays visible until then.
 - Purging a page (`action=purge`) fetches its responses again. If that fails, the old ones are still shown, for no longer than they would have been without the purge.
 - Keep `staleDuration` longer than [`$wgParserCacheExpireTime`](https://www.mediawiki.org/wiki/Manual:$wgParserCacheExpireTime). Otherwise a page that is next rendered when its parser cache expires may have nothing to fall back on. A cache that is short of memory can also drop responses early.

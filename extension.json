@@ -41,7 +41,7 @@
 			"value": true
 		},
 		"ApiuntoMaxResponseSize": {
-			"description": "Maximum size, in bytes, of an API response body. A larger response stops downloading and fails the fetch. 0 means no limit. Keep it at or below the cache backend's item size limit.",
+			"description": "Maximum size, in bytes, of an API response body. A larger response stops downloading and fails the fetch. 0 means no limit. Measured before the response is compressed for the cache.",
 			"value": 0
 		}
 	},
