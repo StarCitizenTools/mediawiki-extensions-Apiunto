@@ -6,6 +6,7 @@ namespace MediaWiki\Extension\Apiunto\Tests\Unit\Services;
 
 use MediaWiki\Config\HashConfig;
 use MediaWiki\Extension\Apiunto\Services\CacheInfoResolver;
+use MediaWiki\Extension\Apiunto\Services\PurgeMarkers;
 use MediaWikiUnitTestCase;
 use Wikimedia\ObjectCache\HashBagOStuff;
 use Wikimedia\ObjectCache\WANObjectCache;
@@ -69,6 +70,24 @@ class CacheInfoResolverTest extends MediaWikiUnitTestCase {
 		$this->assertNull( $rows[0]['expiresOn'] );
 		// Default cache duration when the source is not configured.
 		$this->assertSame( 86400, $rows[0]['cacheDuration'] );
+	}
+
+	public function testResolvesPurgedEntryAsNotCached(): void {
+		$mockTime = microtime( true );
+		$wan = $this->newWanCache();
+		$wan->setMockTime( $mockTime );
+		$key = $wan->makeKey( 'ext', 'apiuntocache', sha1( 'purged' ) );
+		$entries = [ [ 'source' => 'src', 'key' => $key, 'url' => 'purged', 'count' => 1 ] ];
+		$resolver = new CacheInfoResolver( $wan, $this->newConfig( true, [] ) );
+
+		$wan->set( $key, 'data', 3600 );
+		$mockTime += 1;
+		( new PurgeMarkers( $wan ) )->mark( $key );
+		$this->assertSame( CacheInfoResolver::STATUS_NOT_CACHED, $resolver->resolve( $entries )[0]['status'] );
+
+		$mockTime += 1;
+		$wan->set( $key, 'refetched', 3600 );
+		$this->assertSame( CacheInfoResolver::STATUS_CACHED, $resolver->resolve( $entries )[0]['status'] );
 	}
 
 	public function testCachingDisabled(): void {

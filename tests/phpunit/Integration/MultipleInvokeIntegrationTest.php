@@ -8,6 +8,7 @@ use MediaWiki\Context\RequestContext;
 use MediaWiki\Extension\Apiunto\CacheManifest;
 use MediaWiki\Extension\Apiunto\Hooks\ActionHooks;
 use MediaWiki\Extension\Apiunto\Repositories\AbstractRepository;
+use MediaWiki\Extension\Apiunto\Services\PurgeMarkers;
 use MediaWiki\Extension\Apiunto\Tests\RequiresLuaTrait;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\WikiPage;
@@ -113,7 +114,7 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 	/**
 	 * @dataProvider provideParsers
 	 */
-	public function testArticlePurgeClearsEveryInvoke( bool $useParsoid ): void {
+	public function testArticlePurgeCoversEveryInvoke( bool $useParsoid ): void {
 		$page = $this->editPageWithInvokes( $useParsoid );
 		$keys = $this->expectedKeys();
 		$cache = $this->getServiceContainer()->getMainWANObjectCache();
@@ -123,15 +124,16 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 
 		$page->doPurge();
 
+		$markers = new PurgeMarkers( $cache );
 		foreach ( $keys as $key ) {
-			$this->assertFalse( $cache->get( $key ), "$key is purged" );
+			$this->assertNotNull( $markers->getPurgeTime( $key ), "$key is purged" );
 		}
 	}
 
 	/**
 	 * @dataProvider provideParsers
 	 */
-	public function testPurgeAllClearsEveryInvoke( bool $useParsoid ): void {
+	public function testPurgeAllCoversEveryInvoke( bool $useParsoid ): void {
 		$this->editPageWithInvokes( $useParsoid );
 		$keys = $this->expectedKeys();
 		$cache = $this->getServiceContainer()->getMainWANObjectCache();
@@ -142,8 +144,9 @@ class MultipleInvokeIntegrationTest extends MediaWikiIntegrationTestCase {
 		$this->getServiceContainer()->get( 'Apiunto.CachePurger' )->purgeAll( static function () {
 		} );
 
+		$markers = new PurgeMarkers( $cache );
 		foreach ( $keys as $key ) {
-			$this->assertFalse( $cache->get( $key ), "$key is purged" );
+			$this->assertNotNull( $markers->getPurgeTime( $key ), "$key is purged" );
 		}
 	}
 

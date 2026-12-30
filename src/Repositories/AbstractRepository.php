@@ -8,6 +8,7 @@ use Exception;
 use MediaWiki\Config\Config;
 use MediaWiki\Extension\Apiunto\ApiuntoLuaLibrary;
 use MediaWiki\Extension\Apiunto\Services\DomainAllowlist;
+use MediaWiki\Extension\Apiunto\Services\PurgeMarkers;
 use MediaWiki\Http\HttpRequestFactory;
 use Psr\Log\LoggerInterface;
 use Wikimedia\ObjectCache\WANObjectCache;
@@ -16,11 +17,12 @@ abstract class AbstractRepository {
 	public const string PROP_KEY = 'apiuntocache';
 	private const int DEFAULT_CACHE_DURATION = 86400;
 	/** How long past cacheDuration a response is kept, for serveStale(). */
-	private const int STALE_RETENTION = WANObjectCache::TTL_DAY;
+	private const int DEFAULT_STALE_DURATION = 86400;
 	private const int MAX_REDIRECTS = 3;
 	private const array DEFAULT_PORTS = [ 'http' => 80, 'https' => 443 ];
 
 	private ?string $cacheKey = null;
+	private readonly PurgeMarkers $purgeMarkers;
 
 	public function __construct(
 		protected readonly HttpRequestFactory $requestFactory,
@@ -33,6 +35,7 @@ abstract class AbstractRepository {
 		protected readonly array $sourceConfig,
 		protected array $options = []
 	) {
+		$this->purgeMarkers = new PurgeMarkers( $cache );
 	}
 
 	/** The response body, or an error string if the fetch failed. */
@@ -68,14 +71,14 @@ abstract class AbstractRepository {
 
 		$key = $this->makeCacheKey();
 		$ttl = $this->sourceConfig['cacheDuration'] ?? self::DEFAULT_CACHE_DURATION;
-		$value = $this->cache->getWithSetCallback(
-			$key,
-			$ttl,
-			$callback,
-			// Without lockTSE a response is gone once $ttl ends, leaving serveStale() nothing.
-			// A TTL of 0 never expires, so it needs none.
-			$ttl > 0 ? [ 'lockTSE' => self::STALE_RETENTION ] : []
-		);
+		$staleDuration = (int)( $this->sourceConfig['staleDuration'] ?? self::DEFAULT_STALE_DURATION );
+		$cacheOptions = [ 'touchedCallback' => fn () => $this->purgeMarkers->getPurgeTime( $key ) ];
+		// Without lockTSE a response is gone once $ttl ends, leaving serveStale() nothing.
+		// A TTL of 0 never expires, so it needs none.
+		if ( $ttl > 0 && $staleDuration > 0 ) {
+			$cacheOptions['lockTSE'] = $staleDuration;
+		}
+		$value = $this->cache->getWithSetCallback( $key, $ttl, $callback, $cacheOptions );
 
 		$this->logger->debug(
 			$cacheMiss ? '[{module}] Object cache MISS: {key}' : '[{module}] Object cache HIT: {key}',
@@ -90,7 +93,7 @@ abstract class AbstractRepository {
 	}
 
 	/**
-	 * @param string|false $oldValue The expired value WANObjectCache is regenerating.
+	 * @param string|false $oldValue The expired or purged value WANObjectCache is regenerating.
 	 * @param int|float &$ttl
 	 * @return string|false
 	 */

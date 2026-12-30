@@ -15,10 +15,13 @@ class CacheInfoResolver {
 
 	private const int DEFAULT_CACHE_DURATION = 86400;
 
+	private readonly PurgeMarkers $purgeMarkers;
+
 	public function __construct(
 		private readonly WANObjectCache $cache,
 		private readonly Config $config
 	) {
+		$this->purgeMarkers = new PurgeMarkers( $cache );
 	}
 
 	/**
@@ -65,7 +68,7 @@ class CacheInfoResolver {
 	}
 
 	/**
-	 * @return array[] Keyed by cache key, for keys that are cached and unexpired
+	 * @return array[] Keyed by cache key, for keys that are cached, unexpired and not purged
 	 */
 	private function fetchLiveState( array $entries ): array {
 		$keys = [];
@@ -89,7 +92,9 @@ class CacheInfoResolver {
 			$ttl = $info[$key][WANObjectCache::KEY_TTL] ?? null;
 			$curTTL = $curTTLs[$key] ?? null;
 			// WANObjectCache clamps curTTL to 0 once a value is stale.
-			if ( $asOf !== null && $ttl !== null && $curTTL !== null && $curTTL > 0 ) {
+			if ( $asOf !== null && $ttl !== null && $curTTL !== null && $curTTL > 0
+				&& ( $this->purgeMarkers->getPurgeTime( $key ) ?? 0 ) < $asOf
+			) {
 				$live[$key] = [
 					'cachedOn' => (int)$asOf,
 					'expiresOn' => (int)( $asOf + $ttl ),
