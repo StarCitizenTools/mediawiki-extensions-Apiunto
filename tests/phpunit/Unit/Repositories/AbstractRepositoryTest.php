@@ -661,7 +661,13 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$repo = null;
 		$duringRefetch = null;
 		$req = $this->newHopRequestFactory(
-			array_fill( 0, 2, [ 'code' => 200, 'content' => 'new' ] ), $urls, $headers
+			[
+				[ 'code' => 200, 'content' => 'old' ],
+				[ 'code' => 200, 'content' => 'new' ],
+				[ 'code' => 200, 'content' => 'new' ],
+			],
+			$urls,
+			$headers
 		);
 		$fetches = 0;
 		$factory = $this->createMock( HttpRequestFactory::class );
@@ -669,17 +675,14 @@ class AbstractRepositoryTest extends MediaWikiUnitTestCase {
 		$factory->method( 'create' )->willReturnCallback(
 			static function ( ...$args ) use ( $req, &$fetches, &$repo, &$duringRefetch ) {
 				// Another request for the same response arrives during the refetch.
-				if ( ++$fetches === 1 ) {
+				if ( ++$fetches === 2 ) {
 					$duringRefetch = $repo->getRaw();
 				}
 				return $req->create( ...$args );
 			}
 		);
 		$repo = $this->newStaleRepo( $factory, $mockTime, cache: $cache );
-		// Reading a check key that doesn't exist creates it, which counts as a purge.
-		$cache->getCheckKeyTime( $repo->makeCacheKey() );
-		$mockTime += 1;
-		$cache->set( $repo->makeCacheKey(), 'old', self::STALE_TEST_TTL, [ 'staleTTL' => 1000 ] );
+		$this->assertSame( 'old', $repo->getRaw() );
 		if ( $purge ) {
 			$mockTime += 1;
 			$cache->touchCheckKey( $repo->makeCacheKey(), WANObjectCache::HOLDOFF_TTL_NONE );
